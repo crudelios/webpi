@@ -3471,3 +3471,22 @@ comentários — mas o `uitest` **lê o texto de `app.js`** à procura de tokens
 (`GROUP_MAX_PX_PER_FRAME`, `GROUP_ROLL_MAX_MS`, `GROUP_ROLL_MIN_MS`, `BULK_FADE_MS`,
 `EXCERPT_WIDE/NARROW`), por isso correu `--scenario groups+bulk`: **70 s, os dois verdes**, e
 os sete `const` que o harness lê continuam intactos (verificado por `grep` antes da corrida).
+
+## 2026-11-23 — `git init`, e a pasta `tools/glyph_backups/` deixa de existir
+
+O item B1/H1 da auditoria («Não há repositório git… recomendado antes de qualquer outra
+mudança») estava **adiado pelo utilizador** desde a auditoria, no mesmo dia. Foi feito:
+ramo `main`, 50 ficheiros, primeiro commit `84c043d`, `webpi.log`/`webpi.pid`/`config.json`/
+`__pycache__/`/`old_logs/` verificados fora de palco antes do commit (o `.gitignore` já estava
+correcto desde sempre). Consequência nas regras: **a reposição de uma mutação passa a ser
+`git checkout -- <ficheiro>` depois de a commitar**, e `git diff` é a prova de que a reposição
+é byte-a-byte — mas a regra do «texto exato» continua dentro da mesma corrida, porque o que a
+mutação de um cenário estraga é o *trabalho da vez*, não o do commit anterior.
+
+O `tools/glyph_backups/` ficou com **um ficheiro** (`nav-2025-11-21-antes-da-fase.svg`, o
+glifo do nav antes da mudança de fase) apesar de a regra dizer que a pasta está vazia por
+desenho — ficou lá porque enquanto não havia git não havia outro sítio onde guardar a arte
+substituída. Com git passou a não haver razão nenhuma: o ficheiro foi apagado e a pasta
+também, e a regra do AGENTS.md passou a apontar para `git show HEAD~1:static/<ficheiro>`.
+Está no histórico do commit anterior, por isso é recuperável: `git show
+84c043d:tools/glyph_backups/nav-2025-11-21-antes-da-fase.svg`.

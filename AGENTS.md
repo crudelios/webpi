@@ -78,9 +78,12 @@ Rules of the same rank as the table:
   `lang`/`compact` exist because exactly that regression shipped. Only a run catches it.
 - **A written measurement must stay re-runnable**: if you claim «measured: N» in a doc,
   keep the probe or drop the claim. Three claims in the old file had already rotted.
-- **Restore by exact text, never by `cp <snapshot> file`.** A restore done to undo a
-  mutation once undid the real edit made in the same turn, and the next run was green
-  because the guard it asserted no longer existed.
+- **Restore by exact text or by git, never by `cp <snapshot> file`.** There IS a repository
+  now (2026-11-23): the cheap door for a mutation you are about to revert is to commit first,
+  then `git checkout -- <file>` — and `git diff` is the proof the restore is byte-clean. The
+  rule *inside* one turn is unchanged: a restore done by copying a snapshot once undid the real
+  edit made in the same turn, and the next run was green because the guard it asserted no
+  longer existed.
 - **Never splice a file by line index** (`lines[a:b]`): it silently deleted three box
   rules once. Use the edit tool with a short exact anchor. For CSS, after an edit check the
   `/*` and `*/` counts and re-read the rule you touched (a dangling `*/` kills every
@@ -808,11 +811,11 @@ page asks: `GET /api/live_turn`.
   rectilinear where the rest of the mark is a rectangle, joins round, ≥ 1.0u of clear space
   inside a letter, ≥ ~1u of daylight to the frame. Write the placements as ONE equation and
   solve it rather than nudging by eye.
-- While a glyph is under trial, the artwork a change replaced goes to
-  `tools/glyph_backups/<what>-<date>-<why>.svg` with the exact shipped markup in its
-  comment, plus a compare PNG at the real size and at a faithful zoom. **Discard them when
-  the user settles the design** (the folder is empty by design; the shipped markup is the
-  record). A sheet you render yourself is subject to the window-frame rule above.
+- While a glyph is under trial, the compare PNG goes at the real size and at a faithful zoom;
+  the artwork a change replaced lives in **git history** (`git show HEAD~1:static/icon.svg`),
+  not in a backup folder — `tools/glyph_backups/` and its rule were removed on 2026-11-23, the
+  day the repository started. A sheet you render yourself is subject to the window-frame rule
+  above.
 
 ### Notifications and web push
 
