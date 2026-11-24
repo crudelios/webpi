@@ -3878,48 +3878,9 @@ function handlePiEvent(e) {
   clearOffline();   // any arriving event proves the connection is alive
   lastEventAt = Date.now();
   switch (e.type) {
-    case 'webpi':
-      if (e.event === 'hello') {
-        updateStatus(e.running, e.cwd, e.sessionPath);
-        if (resyncOnHello !== null) {   // the link proved itself: redraw from disk
-          const note = resyncOnHello === true ? '' : resyncOnHello;
-          resyncOnHello = null;
-          fullResync(note, 'resync_note');
-        }
-        if (e.running && !sessionLoaded) sessionReady();  // adopt an already-live process (e.g. SSE reconnect)
-        // always resume when a saved session exists and pi is down —
-        // also after reconnects (server restart), unless a manual stop
-        if (!e.running && !userStopped && !launchInFlight) {
-          const st = loadState();
-          if (st.cwd) {
-            flashTemp(T('resuming'), 'resuming');
-            launch(st.cwd, st.session);
-          }
-        }
-      }
-      else if (e.event === 'launched') {
-        const changed = e.cwd !== activeCwd || (e.sessionPath || null) !== (activeSession || null);
-        updateStatus(true, e.cwd, e.sessionPath);
-        if (!sessionLoaded || changed) fullResync(T('session_started', { cwd: e.cwd }), 'session_started');
-      }
-      else if (e.event === 'resync_required') fullResync();
-      else if (e.event === 'ping') { /* only for updating lastEventAt (connection liveness); nothing else to do */ }
-      else if (e.event === 'peer_prompt') {
-        // a prompt/steer typed in ANOTHER window (phone↔PC sync): render it
-        // here too; the sender itself gets the echo but ignores it by id
-        if (e.client === CLIENT_ID) break;
-        const label = e.kind === 'steer' ? T('who_user_steer') : T('who_user');
-      const labelKey = e.kind === 'steer' ? 'who_user_steer' : 'who_user';
-        const el = addMsgMd('user', label, e.message, labelKey);
-        el.__ts = Date.now();
-        appendImgs(el, e.images || []);
-        addKebab(el, () => ({ copy: e.message, time: Date.now() }));
-        forceScroll(el);
-      }
-      else if (e.event === 'process_exit') { updateStatus(false); hideBusy(); finalizeLive(); endAllThinking(); closeAllTools(); liveMsgEls = []; flash(T('pi_exited', { code: e.exitCode })); }
-      else if (e.event === 'stderr') console.warn('[pi stderr]', e.line);
-      break;
+    case 'webpi': return onBridgeEvent(e);
     case 'response': {
+
       const h = pending.get(e.id);
       if (h) { pending.delete(e.id); h(e); }
       else if (!e.success) flash(T('command_failed', { err: e.error || e.command }));
@@ -3949,9 +3910,106 @@ function handlePiEvent(e) {
       }
       break;
     }
-    case 'message_update': {
+    case 'message_update': return onAssistantUpdate(e);
+    case 'message_end': return onMessageEnd(e);
+    case 'tool_execution_start': {
+      hideBusy();
+      let entry = liveTools.get(e.toolCallId);
+      if (!entry) { closeLiveSegment(); entry = makeToolEntry(e.toolCallId, e.toolName || 'tool', e.args, true, { key: 'running' }); }
+      if (entry && !entry.execStart) {
+        entry.execStart = Date.now();
+        runningExec.add(entry);
+        if (!entry.done) setStat(entry.el.querySelector('.tstat'), { key: 'running', tail: ' 0s' });
+      }
+      break;
+    }
+    case 'tool_execution_update': {
+      const entry = liveTools.get(e.toolCallId);
+      if (entry && !entry.done) {
+        setOut(entry.el.querySelector('.tres'), tailClip(toolResultText(e.partialResult), TAIL_CAP), true);
+        smartScroll();
+      }
+      break;
+    }
+    case 'tool_execution_end': {
+      if (completedIds.has(e.toolCallId)) break;
+      let entry = liveTools.get(e.toolCallId);
+      if (!entry) entry = makeToolEntry(e.toolCallId, e.toolName || 'tool', e.args, true, '');
+      if (entry) toolDone(entry, e.isError, e.durationMs, e.result);
+      // the turn is still open (agent_settled has not arrived): a tool that
+      // just ended must not leave the screen silent without an indicator —
+      // the grace window keeps this from winking when the next delta is quick
+      if (streaming) showBusy();
+      break;
+    }
+    case 'compaction_start': {
+      const rk = 'reason_' + e.reason;
+      const por = (I18N[LANG] && I18N[LANG][rk]) || I18N.pt[rk] || e.reason;
+      compacting = true; compactEventAt = Date.now();
+      // this one stays while the compaction runs (it explains why answers are
+      // slow) and is taken out when it ends — it must not litter the chat
+      syncCompactNotice(T('compact_running', { reason: por }));
+      break;
+    }
+    case 'compaction_end': return onCompactionEnd(e);
+  }
+}
+
+// --- the four biggest handlers, moved out of handlePiEvent on 2026-11-23 BYTE FOR BYTE:
+// only a `break` became a `return` — and a case `break` was the END of that body, with nothing
+// after the switch, so a `return` is the same instruction. Nothing else in them changed.
+// What stays in the dispatcher is deliberate: clearOffline() and lastEventAt are what make a
+// LINK count as alive (sseStale reads lastEventAt), so no handler may become that place.
+
+function onBridgeEvent(e) {
+  // the bridge's own events (invented by server.py, not by pi)
+      if (e.event === 'hello') {
+        updateStatus(e.running, e.cwd, e.sessionPath);
+        if (resyncOnHello !== null) {   // the link proved itself: redraw from disk
+          const note = resyncOnHello === true ? '' : resyncOnHello;
+          resyncOnHello = null;
+          fullResync(note, 'resync_note');
+        }
+        if (e.running && !sessionLoaded) sessionReady();  // adopt an already-live process (e.g. SSE reconnect)
+        // always resume when a saved session exists and pi is down —
+        // also after reconnects (server restart), unless a manual stop
+        if (!e.running && !userStopped && !launchInFlight) {
+          const st = loadState();
+          if (st.cwd) {
+            flashTemp(T('resuming'), 'resuming');
+            launch(st.cwd, st.session);
+          }
+        }
+      }
+      else if (e.event === 'launched') {
+        const changed = e.cwd !== activeCwd || (e.sessionPath || null) !== (activeSession || null);
+        updateStatus(true, e.cwd, e.sessionPath);
+        if (!sessionLoaded || changed) fullResync(T('session_started', { cwd: e.cwd }), 'session_started');
+      }
+      else if (e.event === 'resync_required') fullResync();
+      else if (e.event === 'ping') { /* only for updating lastEventAt (connection liveness); nothing else to do */ }
+      else if (e.event === 'peer_prompt') {
+        // a prompt/steer typed in ANOTHER window (phone↔PC sync): render it
+        // here too; the sender itself gets the echo but ignores it by id
+        if (e.client === CLIENT_ID) return;   // this window typed it: its own bubble is already on screen
+        const label = e.kind === 'steer' ? T('who_user_steer') : T('who_user');
+      const labelKey = e.kind === 'steer' ? 'who_user_steer' : 'who_user';
+        const el = addMsgMd('user', label, e.message, labelKey);
+        el.__ts = Date.now();
+        appendImgs(el, e.images || []);
+        addKebab(el, () => ({ copy: e.message, time: Date.now() }));
+        forceScroll(el);
+      }
+      else if (e.event === 'process_exit') { updateStatus(false); hideBusy(); finalizeLive(); endAllThinking(); closeAllTools(); liveMsgEls = []; flash(T('pi_exited', { code: e.exitCode })); }
+      else if (e.event === 'stderr') console.warn('[pi stderr]', e.line);
+      
+}
+
+function onAssistantUpdate(e) {
+  // pi's assistant-message stream: text, reasoning and tool-call blocks, in pi's order
+
       const am = e.assistantMessageEvent;
-      if (!am) break;
+      if (!am) return;   // (was a case `break`: it ended the body, and nothing followed the switch)
       hideBusy();   // the first sign of content appeared
       if (!liveStartTs) liveStartTs = Date.now();   // timing starts at the message's first signal
       if (am.type === 'text_start') liveStarts.add(am.contentIndex ?? 0);
@@ -4026,9 +4084,12 @@ function handlePiEvent(e) {
         }
         liveBuild.delete(thinkIdx(am));
       }
-      break;
-    }
-    case 'message_end': {
+      
+}
+
+function onMessageEnd(e) {
+  // a message closed: from here it IS in get_messages, and the file is the authority
+
       const m = e.message;
       // only real content hides "processing" — system/user do not count
       if (m?.role === 'assistant' || m?.role === 'toolResult') hideBusy();
@@ -4081,48 +4142,12 @@ function handlePiEvent(e) {
       // the next call is being built): re-raise the line — showBusy's grace
       // window is what keeps fast turns from ever seeing it
       if (streaming) showBusy();
-      break;
-    }
-    case 'tool_execution_start': {
-      hideBusy();
-      let entry = liveTools.get(e.toolCallId);
-      if (!entry) { closeLiveSegment(); entry = makeToolEntry(e.toolCallId, e.toolName || 'tool', e.args, true, { key: 'running' }); }
-      if (entry && !entry.execStart) {
-        entry.execStart = Date.now();
-        runningExec.add(entry);
-        if (!entry.done) setStat(entry.el.querySelector('.tstat'), { key: 'running', tail: ' 0s' });
-      }
-      break;
-    }
-    case 'tool_execution_update': {
-      const entry = liveTools.get(e.toolCallId);
-      if (entry && !entry.done) {
-        setOut(entry.el.querySelector('.tres'), tailClip(toolResultText(e.partialResult), TAIL_CAP), true);
-        smartScroll();
-      }
-      break;
-    }
-    case 'tool_execution_end': {
-      if (completedIds.has(e.toolCallId)) break;
-      let entry = liveTools.get(e.toolCallId);
-      if (!entry) entry = makeToolEntry(e.toolCallId, e.toolName || 'tool', e.args, true, '');
-      if (entry) toolDone(entry, e.isError, e.durationMs, e.result);
-      // the turn is still open (agent_settled has not arrived): a tool that
-      // just ended must not leave the screen silent without an indicator —
-      // the grace window keeps this from winking when the next delta is quick
-      if (streaming) showBusy();
-      break;
-    }
-    case 'compaction_start': {
-      const rk = 'reason_' + e.reason;
-      const por = (I18N[LANG] && I18N[LANG][rk]) || I18N.pt[rk] || e.reason;
-      compacting = true; compactEventAt = Date.now();
-      // this one stays while the compaction runs (it explains why answers are
-      // slow) and is taken out when it ends — it must not litter the chat
-      syncCompactNotice(T('compact_running', { reason: por }));
-      break;
-    }
-    case 'compaction_end': {
+      
+}
+
+function onCompactionEnd(e) {
+  // the compaction is over: the notice goes away and the cut gets its divider
+
       compacting = false; compactEventAt = Date.now();
       syncCompactNotice();
       const r = e.result;
@@ -4143,10 +4168,9 @@ function handlePiEvent(e) {
         warnTemp(T('compact_end'), 'compact_end');
       }
       refreshState();
-      break;
-    }
-  }
+      
 }
+
 
 // ---------------------------------------------------------------- jump between my messages
 // One feature, ONE list, two triggers, one per tier (the rules live in app.css:
