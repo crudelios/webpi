@@ -3975,3 +3975,33 @@ só o par os separa. Reposto por git, *diff* byte-limpo.
 reiniciado — o processo em curso ainda executa o código anterior, e reiniciá-lo mata esta
 sessão. Os dados do topo desta entrada vêm dos ficheiros, lidos com `python3` directamente:
 `grep -c '"type": "compaction"' <ficheiro.jsonl>` continua a ser a porta de linha de comandos.
+
+### Três coisas fechadas como decisões, não como pendentes (23-11-2026)
+
+Ao fechar o dia perguntou-se «falta alguma coisa?» e ficaram três itens em aberto que agora
+estão lavrados como **decididos**, que é a diferença entre uma nota e uma decisão:
+
+1. **O `⋯` dentro do `<summary>`** — fica. Não há um único defeito de utilizador registado no
+   `HISTORY` atribuível à aninhamento; trocar `<button>` por `<span role="button">` não cala o
+   axe (a regra lê *roles*, não etiquetas); e as duas curas reais (irmão `sticky` com o mesmo
+   `top`, ou abandoning `details > summary`) obrigariam a **dividir a pintura da barra** —
+   chapa, véu, raio e o `z-index: 50` do `.kebab.open` pertencem aos pseudo-elementos de *um*
+   elemento. É o bairro onde um «refactor limpo» já custou uma sessão.
+2. **A costura do topo de uma bolha aberta** — estava mal escrita por mim: a regra proíbe uma
+   *técnica* (a cobertura cor-de-página com banda redonda falsa, revertida a 2025-11-15), não
+   descreve um defeito aberto. O que o olho apanhava foi respondido de outra forma: o **ponto
+   de libertação moveu-se** (`--padb` 2 px + a cauda em `margin-bottom`) e o véu ganhou depois a
+   segunda camada, sólida. O `HISTORY` já o dizia com clareza («nothing is drawn over the seam,
+   the release point just moved where the design meant it») — o `AGENTS.md` é que tinha ficado a
+   soar a assunto pendente.
+3. **O `marked.umd.js.map`** — não se shipua. Medido: o mapa está no tarball publicado
+   (228 951 bytes, com `sourcesContent`), por isso shipuar-mo seria verificável; mas o UMD que
+   shipu **não é minificado** (a linha 18 não publica *build* minificada — foi o preço dos
+   +20 KB), o trailer só custa uma linha de consola **quando o devtools está aberto**, e o mapa
+   na cache do *service worker* poria um ficheiro de programador no *shell* offline. O remédio
+   alternativo — arrancar o trailer — faria do nosso ficheiro algo que **não é** o artefacto
+   publicado, que é precisamente a propriedade que o `vendorcheck.py` existe para guardar.
+
+Fecho do dia: árvore limpa, 15 *commits*, suite completa **24/24 em 249 s**, `servercheck.py`
+44/44, `vendorcheck` 3/3, `check_i18n` 184/184. Uma única coisa viva fica à espera de um
+reinício do `server.py`: a contagem de compactações na barra lateral.
