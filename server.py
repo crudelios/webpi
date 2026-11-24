@@ -996,153 +996,168 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return self._json({"error": "invalid JSON"}, 400)
 
-        if route == "/api/beat":
-            # fire-and-forget heartbeat; the value of it is the GAP the server
-            # sees, per window — which is how «the phone is frozen» and «the
-            # laptop is being used» stop looking like the same line
-            now = time.time()
-            cid = str(body.get("c") or "?")
-            lang = body.get("lang")
-            if isinstance(lang, str) and re.fullmatch(r"[a-z]{2}", lang):
-                LAST_LANG[0] = lang
-            prev = LAST_BEATS.get(cid)
-            if prev is not None and now - prev > 20:
-                log(f"beat resumed client={cid} after {now - prev:.0f}s of silence "
-                    f"(page frozen, discarded, or the network slept)")
-            LAST_BEATS[cid] = now
-            # a window that closes never beats again: drop the old ids, the map is
-            # for measurement, not a registry
-            for dead in [k for k, v in LAST_BEATS.items() if now - v > 120]:
-                LAST_BEATS.pop(dead, None)
-            return self._json({"ok": True})
+        # one handler per route (the bodies moved out of do_POST on 2026-11-23 BYTE FOR
+        # BYTE: nothing inside them was edited, only their indentation). What stays in
+        # these three lines is deliberate, and it is the same reason as the client-side
+        # dispatcher: Host, Origin and the one body parse ARE the boundary of this API.
+        # A route that could skip them would be a guard nobody can read.
 
-        if route == "/api/subscribe":
-            ep = body.get("endpoint")
-            if not isinstance(ep, str):
-                return self._json({"error": "missing endpoint"}, 400)
-            try:
-                # the language rides along: this POST is the one door that runs
-                # with the page awake AND the page's own language in hand (the
-                # page re-posts it on every load and on every language switch)
-                n = PUSH.add(ep, body.get("lang"))
-            except ValueError as exc:
-                return self._json({"error": str(exc)}, 400)
-            log(f"push subscribe: {urlparse(ep).netloc} ({n} endpoint(s)) "
-                f"lang={PUSH.lang_of(ep) or '?'}")
-            return self._json({"ok": True, "endpoints": n})
-
-        if route == "/api/unsubscribe":
-            ep = body.get("endpoint")
-            if not isinstance(ep, str):
-                return self._json({"error": "missing endpoint"}, 400)
-            n = PUSH.remove(ep)
-            log(f"push unsubscribe: {urlparse(ep).netloc} ({n} endpoint(s))")
-            return self._json({"ok": True, "endpoints": n})
-
-        if route == "/api/push_ack":
-            # the worker's arrival stamp: this is the only proof, on the server
-            # clock, that a push really woke a frozen renderer
-            ep = body.get("e")
-            lang, via = PUSH.lang_of(ep), "endpoint"
-            if lang is None:
-                # unknown endpoint (subscribed before the language was stored, or
-                # the worker could not read its own subscription): the honest
-                # fallback is the last window that beat, and the log says which
-                lang, via = LAST_LANG[0], "last-beat"
-            log(f"push ack: worker awake ({body.get('at', '?')}) "
-                f"lang={lang or '?'} via {via}")
-            # the language rides the ack the worker was going to send anyway
-            return self._json({"ok": True, "lang": lang})
-
-        if route == "/api/launch":
-            cwd = body.get("cwd") or ""
-            session = body.get("session")
-            try:
-                BRIDGE.launch(cwd, session)
-                return self._json({"ok": True, "cwd": BRIDGE.cwd, "sessionPath": BRIDGE.session_path})
-            except (ValueError, OSError) as exc:
-                return self._json({"error": str(exc)}, 400)
-
-        if route == "/api/command":
-            if not isinstance(body, dict) or "type" not in body:
-                return self._json({"error": "RPC command needs a 'type'"}, 400)
-            # multi-window echo: tell every client about prompts/steers,
-            # tagged with the sending window's id so it can ignore its own
-            # echo. Not ring-buffered: history (get_messages) already covers
-            # past prompts, replaying these would duplicate them on reconnect.
-            cid = body.pop("_client", None)
-            if body.get("type") in ("prompt", "steer") and body.get("message"):
-                BRIDGE._broadcast({"type": "webpi", "event": "peer_prompt",
-                                   "kind": body["type"], "message": body["message"],
-                                   "images": body.get("images") or [],
-                                   "client": cid}, ring=False)
-            try:
-                if body.get("type") == "abort":
-                    # an abort is a human ending the turn on purpose — flag it
-                    # BEFORE the write, so the settle it provokes cannot beat
-                    # the flag to the gate above
-                    BRIDGE.aborted_turn = True
-                BRIDGE.send(body)
-                return self._json({"ok": True})
-            except (RuntimeError, OSError, BrokenPipeError) as exc:
-                return self._json({"error": str(exc)}, 409)
-
-        if route == "/api/mkdir":
-            path = body.get("path") or ""
-            name = (body.get("name") or "").strip()
-            if not name or name in (".", "..") or re.search(r"[/\\:]", name):
-                return self._json({"error": "invalid name"}, 400)
-            full = os.path.join(os.path.realpath(os.path.expanduser(path)), name)
-            if os.path.exists(full):
-                return self._json({"error": "already exists"}, 409)
-            try:
-                os.makedirs(full)
-                return self._json({"ok": True, "path": full})
-            except OSError as exc:
-                return self._json({"error": str(exc.strerror or exc)}, 400)
-
-        if route == "/api/stop":
-            BRIDGE.stop()
-            return self._json({"ok": True})
-
-        if route == "/api/delete_session":
-            # The one destructive verb of the API. Two guards:
-            # 1. confinement — realpath both sides then commonpath (same trick
-            #    as the static files): only a .jsonl inside the sessions root
-            #    can ever be removed, never an arbitrary path a crafted body
-            #    points at (~/.ssh, the project, pi itself...);
-            # 2. the session the bridge is RUNNING needs an explicit force,
-            #    and then pi is stopped first — deleting the file under a live
-            #    pi would leave it writing to an unlinked inode.
-            path = body.get("path") or ""
-            root = Path(CONFIG["sessions_dir"]).resolve()
-            if not path or not root.is_dir():
-                return self._json({"error": "missing path"}, 400)
-            f = Path(os.path.realpath(os.path.expanduser(path)))
-            if f.suffix != ".jsonl":
-                return self._json({"error": "not a session file"}, 400)
-            try:
-                if os.path.commonpath([str(f), str(root)]) != str(root):
-                    return self._json({"error": "not a session file"}, 400)
-            except ValueError:                       # different drives (Windows)
-                return self._json({"error": "not a session file"}, 400)
-            if not f.is_file():
-                return self._json({"error": "not found"}, 404)
-            active = (BRIDGE.session_path
-                      and os.path.realpath(BRIDGE.session_path) == str(f))
-            if active and not body.get("force"):
-                return self._json({"error": "active_session"}, 409)
-            if active:
-                BRIDGE.stop()
-            try:
-                f.unlink()
-            except OSError as exc:
-                return self._json({"error": exc.strerror or str(exc)}, 400)
-            log(f"session deleted: {f}")
-            return self._json({"ok": True, "path": str(f), "stopped": bool(active)})
+        if route == "/api/beat": return self.on_beat(body)
+        if route == "/api/subscribe": return self.on_subscribe(body)
+        if route == "/api/unsubscribe": return self.on_unsubscribe(body)
+        if route == "/api/push_ack": return self.on_push_ack(body)
+        if route == "/api/launch": return self.on_launch(body)
+        if route == "/api/command": return self.on_command(body)
+        if route == "/api/mkdir": return self.on_mkdir(body)
+        if route == "/api/stop": return self.on_stop(body)
+        if route == "/api/delete_session": return self.on_delete_session(body)
 
         self._json({"error": "not found"}, 404)
 
+    def on_beat(self, body):
+        # fire-and-forget heartbeat; the value of it is the GAP the server
+        # sees, per window — which is how «the phone is frozen» and «the
+        # laptop is being used» stop looking like the same line
+        now = time.time()
+        cid = str(body.get("c") or "?")
+        lang = body.get("lang")
+        if isinstance(lang, str) and re.fullmatch(r"[a-z]{2}", lang):
+            LAST_LANG[0] = lang
+        prev = LAST_BEATS.get(cid)
+        if prev is not None and now - prev > 20:
+            log(f"beat resumed client={cid} after {now - prev:.0f}s of silence "
+                f"(page frozen, discarded, or the network slept)")
+        LAST_BEATS[cid] = now
+        # a window that closes never beats again: drop the old ids, the map is
+        # for measurement, not a registry
+        for dead in [k for k, v in LAST_BEATS.items() if now - v > 120]:
+            LAST_BEATS.pop(dead, None)
+        return self._json({"ok": True})
+
+    def on_subscribe(self, body):
+        ep = body.get("endpoint")
+        if not isinstance(ep, str):
+            return self._json({"error": "missing endpoint"}, 400)
+        try:
+            # the language rides along: this POST is the one door that runs
+            # with the page awake AND the page's own language in hand (the
+            # page re-posts it on every load and on every language switch)
+            n = PUSH.add(ep, body.get("lang"))
+        except ValueError as exc:
+            return self._json({"error": str(exc)}, 400)
+        log(f"push subscribe: {urlparse(ep).netloc} ({n} endpoint(s)) "
+            f"lang={PUSH.lang_of(ep) or '?'}")
+        return self._json({"ok": True, "endpoints": n})
+
+    def on_unsubscribe(self, body):
+        ep = body.get("endpoint")
+        if not isinstance(ep, str):
+            return self._json({"error": "missing endpoint"}, 400)
+        n = PUSH.remove(ep)
+        log(f"push unsubscribe: {urlparse(ep).netloc} ({n} endpoint(s))")
+        return self._json({"ok": True, "endpoints": n})
+
+    def on_push_ack(self, body):
+        # the worker's arrival stamp: this is the only proof, on the server
+        # clock, that a push really woke a frozen renderer
+        ep = body.get("e")
+        lang, via = PUSH.lang_of(ep), "endpoint"
+        if lang is None:
+            # unknown endpoint (subscribed before the language was stored, or
+            # the worker could not read its own subscription): the honest
+            # fallback is the last window that beat, and the log says which
+            lang, via = LAST_LANG[0], "last-beat"
+        log(f"push ack: worker awake ({body.get('at', '?')}) "
+            f"lang={lang or '?'} via {via}")
+        # the language rides the ack the worker was going to send anyway
+        return self._json({"ok": True, "lang": lang})
+
+    def on_launch(self, body):
+        cwd = body.get("cwd") or ""
+        session = body.get("session")
+        try:
+            BRIDGE.launch(cwd, session)
+            return self._json({"ok": True, "cwd": BRIDGE.cwd, "sessionPath": BRIDGE.session_path})
+        except (ValueError, OSError) as exc:
+            return self._json({"error": str(exc)}, 400)
+
+    def on_command(self, body):
+        if not isinstance(body, dict) or "type" not in body:
+            return self._json({"error": "RPC command needs a 'type'"}, 400)
+        # multi-window echo: tell every client about prompts/steers,
+        # tagged with the sending window's id so it can ignore its own
+        # echo. Not ring-buffered: history (get_messages) already covers
+        # past prompts, replaying these would duplicate them on reconnect.
+        cid = body.pop("_client", None)
+        if body.get("type") in ("prompt", "steer") and body.get("message"):
+            BRIDGE._broadcast({"type": "webpi", "event": "peer_prompt",
+                               "kind": body["type"], "message": body["message"],
+                               "images": body.get("images") or [],
+                               "client": cid}, ring=False)
+        try:
+            if body.get("type") == "abort":
+                # an abort is a human ending the turn on purpose — flag it
+                # BEFORE the write, so the settle it provokes cannot beat
+                # the flag to the gate above
+                BRIDGE.aborted_turn = True
+            BRIDGE.send(body)
+            return self._json({"ok": True})
+        except (RuntimeError, OSError, BrokenPipeError) as exc:
+            return self._json({"error": str(exc)}, 409)
+
+    def on_mkdir(self, body):
+        path = body.get("path") or ""
+        name = (body.get("name") or "").strip()
+        if not name or name in (".", "..") or re.search(r"[/\\:]", name):
+            return self._json({"error": "invalid name"}, 400)
+        full = os.path.join(os.path.realpath(os.path.expanduser(path)), name)
+        if os.path.exists(full):
+            return self._json({"error": "already exists"}, 409)
+        try:
+            os.makedirs(full)
+            return self._json({"ok": True, "path": full})
+        except OSError as exc:
+            return self._json({"error": str(exc.strerror or exc)}, 400)
+
+    def on_stop(self, body):
+        BRIDGE.stop()
+        return self._json({"ok": True})
+
+    def on_delete_session(self, body):
+        # The one destructive verb of the API. Two guards:
+        # 1. confinement — realpath both sides then commonpath (same trick
+        #    as the static files): only a .jsonl inside the sessions root
+        #    can ever be removed, never an arbitrary path a crafted body
+        #    points at (~/.ssh, the project, pi itself...);
+        # 2. the session the bridge is RUNNING needs an explicit force,
+        #    and then pi is stopped first — deleting the file under a live
+        #    pi would leave it writing to an unlinked inode.
+        path = body.get("path") or ""
+        root = Path(CONFIG["sessions_dir"]).resolve()
+        if not path or not root.is_dir():
+            return self._json({"error": "missing path"}, 400)
+        f = Path(os.path.realpath(os.path.expanduser(path)))
+        if f.suffix != ".jsonl":
+            return self._json({"error": "not a session file"}, 400)
+        try:
+            if os.path.commonpath([str(f), str(root)]) != str(root):
+                return self._json({"error": "not a session file"}, 400)
+        except ValueError:                       # different drives (Windows)
+            return self._json({"error": "not a session file"}, 400)
+        if not f.is_file():
+            return self._json({"error": "not found"}, 404)
+        active = (BRIDGE.session_path
+                  and os.path.realpath(BRIDGE.session_path) == str(f))
+        if active and not body.get("force"):
+            return self._json({"error": "active_session"}, 409)
+        if active:
+            BRIDGE.stop()
+        try:
+            f.unlink()
+        except OSError as exc:
+            return self._json({"error": exc.strerror or str(exc)}, 400)
+        log(f"session deleted: {f}")
+        return self._json({"ok": True, "path": str(f), "stopped": bool(active)})
     # -- static files ---------------------------------------------------
     def _static(self, rel):
         f = (STATIC_DIR / rel).resolve()

@@ -85,7 +85,12 @@ const TIERS = {
 const ALL_SCENARIOS = [...TIERS.core, ...TIERS.area, ...TIERS.deep];
 const WANT = new Set(
   SCENARIO === "all" ? ALL_SCENARIOS
-  : (TIERS[SCENARIO] ? TIERS[SCENARIO] : SCENARIO.split(/[+,\s]+/).filter(Boolean)));
+  : (TIERS[SCENARIO] ? TIERS[SCENARIO]
+     // a tier name inside a `+` list expands to its members. It used to be kept as a
+     // token that no scenario ever matches: `--scenario core+windows` silently ran ONE
+     // scenario and looked like thirteen had passed (measured 2026-11-23, when the
+     // core tier went missing from a verification I believed had run).
+     : SCENARIO.split(/[+,\s]+/).filter(Boolean).flatMap(n => TIERS[n] || [n])));
 const want = (n) => WANT.has(n);
 {
   // a typo'd name silently runs NOTHING, which reads like «all good» — a name that is not
