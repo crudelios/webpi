@@ -61,6 +61,7 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 |---|---|---|
 | words, tooltips, i18n values, colours, padding, one number in a token, an existing rule moved between two rules | `node -e "new Function(require('fs').readFileSync('static/app.js','utf8'))"`; plus `node tools/check_i18n.mjs` if strings changed | < 2 min |
 | the layout, geometry or gestures of **one** region (chat, composer, drawer, sidebar, nav popup, kebab) | that region's scenario, one run | 6–38 s |
+| `static/vendor/**` (a library bump) | `python3 tools/vendorcheck.py` (provenance of what we ship, ~0.1 s); for marked also `tools/markdiff.mjs` then `tools/markshot.mjs`; `--scenario net` **only if the file name changed** (SHELL in sw.js) | ~1 min + the render probes |
 | behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 87 s |
 | `server.py`, protocol, SSE lifecycle, security guards, deletion, push | `tools/servercheck.py` (the confinement guards, 41 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
 | a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, the EventHub ring) | `--scenario all` | 247 s |
@@ -133,6 +134,14 @@ not a promise:
 | compact 17 · windows 19 · resync 21 · reload 22 · net 25 | 17–25 | frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock |
 | push 31 · nav 33 · groups 35 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll · the bulk menu |
 
+- `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
+  npm artifact recorded in `tools/vendor.json` (package, version, the file inside the tarball,
+  the sha256 we ship, the tarball's sha512, the date compared). The three vendored libraries
+  are this app's whole third-party surface, and a hand-edit to a minified file is invisible in
+  a diff and un-auditable afterwards. Making a NEW record stays deliberately a human act —
+  download, compare, write down what was compared. jsdiff's version is nowhere in the repo and
+  not in the file (the minified build has no banner): it is 5.2.0 because that is the only
+  published dist whose sha256 equals what we ship, so for that one the hash IS the proof.
 - `node tools/uitest.mjs` with **no `--scenario` runs the core tier**, not the whole suite;
   `--scenario all` is a deliberate choice. Measured sequentially, 2026-11-23 (re-measured when
   `windows` joined the area tier): **`core` = 87 s (13 guards), `all` = 247 s (24 guards), one
@@ -1039,15 +1048,16 @@ any raw key, or any word of pi's that moved.
   click, and longer than the animation it measures — a step that waits 250 ms on a 400 ms
   roll declares «it never collapsed».
 - **Cross-scenario contamination (the rule, not a workaround)**: `order` and `net` were once
-  green alone and red in a run — an in-flight redraw from an earlier scenario lands during
-  the next fixture. `net`'s half is **repaired** (2026-11-23): the churn step now asserts by
-  identity, defuses a pending `resyncOnHello` and drops elements another scenario painted
-  under its own notice line (printing how many), instead of charging them to the app.
-  `order`'s half is still absorbed by `reload` and `resync` settling their own redraws,
-  which is timing absorbed, not a rule repaired: renumber the scenarios or let one return
-  earlier and it can come back. The rule that fixes it for good: **a scenario counts and
-  cleans only what it caused, never what the page happens to hold** (snapshot, or drop what
-  is not yours, and compare identities/deltas). Never fix it by loosening an assertion.
+  green alone and red in a run — an in-flight redraw from an earlier scenario lands during the
+  next fixture. Both halves are now repaired **by identity, not by timing** (2026-11-23):
+  `net`'s churn step stamps the rows it opened, defuses a pending `resyncOnHello` and prints how
+  many foreign notices it refused to charge; `order` stamps the bubbles its own event sequence
+  produced (synchronously, right after the last event) and every measurement walks the stamp,
+  with foreign nodes counted and named but never counted. Proven both ways: a bubble planted
+  after the stamp leaves the verdict green and prints «1 de fora: msg assistant foreign»; after
+  the change two full runs in a row were 24/24 (247 s each). The rule that fixes this for good:
+  **a scenario counts and cleans only what it caused, never what the page happens to hold.**
+  Never fix it by loosening an assertion.
 
 ## Other harness lessons worth keeping
 

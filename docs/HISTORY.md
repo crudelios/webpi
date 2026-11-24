@@ -3842,3 +3842,59 @@ Verificação de conjunto: `servercheck.py` **41/41**; `core+windows` **14/14 em
 verificação nomeada que mata; tudo reposto por `git checkout` com `git diff` vazio (os
 dois estados anteriores estavam commitados, que é a única razão por que o `checkout` era
 seguro).
+
+### Os vendors deixam de ser uma afirmação em prosa: `tools/vendor.json` + `vendorcheck.py` (23-11-2026)
+
+«100 % offline, três ficheiros, shipu o artefacto publicado» só existia escrito. Nada
+verificava que o `static/vendor/purify.min.js` de amanhã ainda é o `purify.min.js` que a
+Cure53 publicou — e editar um ficheiro minificado à mão é invisível num *diff* e deixa de se
+conseguir auditar depois. O manifesto guarda, por ficheiro: pacote, versão, o ficheiro dentro
+do tarball, o sha256 do que shipu, o sha512 do tarball (a forma `integrity` do npm) e a data
+em que a comparação foi feita; `tools/vendorcheck.py` confirma os bytes **e** a versão
+declarada dentro do ficheiro, e entra no `syntax()` do `check.sh`, por isso corre em todas as
+classes, inclusive a mais barata.
+
+**A proveniência das três foi verificada hoje contra o registo**, e as três batem byte a byte:
+`dompurify@3.5.0` → `dist/purify.min.js` (`f69a4602…`), `diff@5.2.0` → `dist/diff.min.js`
+(`c9bd9f74…`), `marked@18.3.0` → `lib/marked.umd.js` (`f8c7f128…`). A versão do jsdiff **não
+estava escrita em lado nenhum** — a build minificada não leva banner, e o `HISTORY` só dizia
+«jsdiff»; identificou-se por exclusão por *hash*: `3.5.0` ≠, `4.0.2` ≠, `4.0.4` ≠, `5.1.0` ≠,
+**`5.2.0` =**, `5.2.2` ≠, `8.0.4` ≠, `9.0.0` ≠. Por isso o manifesto leva
+`"version_in_file": false` nesse caso: o hash é a única prova, e é por isso que fica registado.
+
+**O que a sonda apanhou no primeiro dia foi um erro meu**: o sha256 do `marked` que eu próprio
+escrevi à mão no `HISTORY` tinha um dígito a menos (`…133e6901…` em vez de `…1339e6901…`).
+Corrigido no `HISTORY`, e o manifesto passa a ser gerado a partir dos ficheiros, não do teclado.
+
+**Prova de que morde:** um byte ao `purify.min.js` → `FAIL dompurify 3.5.0 … 949c6566…` +
+esperado + exit 1; `git checkout --` restaura e o *diff* fica byte-limpo.
+
+### O flake do `order`, pela regra e não pelo *timing* (23-11-2026)
+
+O `AGENTS.md` dizia que a meia do `order` estava «absorvida» pelos *resets* do `reload`/
+`resync` — ou seja, por *timing*, e que «renumera os cenários e volta». Agora está resolvida
+pela mesma moeda do `net`: o *fixture* limpava o chat e media `chat.children` 200 ms depois;
+um redraw ainda a andar de um cenário anterior insere bolhas nesse intervalo, e o cenário era
+vermelho por bolhas que nunca pintou. Passa a **carimbar os elementos que a sua sequência
+produziu** (synchronous, logo após o último evento) e todas as medições passam o carimbo; as
+bolhas de fora são contadas e nomeadas, nunca cobradas. As conjunções do veredicto não
+mexeram.
+
+    MUTAÇÃO (prova de que a identidade faz o que digo): uma bolha `msg assistant foreign`
+    plantada DEPOIS do carimbo → `DOM: assistant → thinking → tool → assistant` (4, não 5) ·
+    «counted by identity: 4 bolhas deste cenário · 1 de fora (não contadas: msg assistant
+    foreign)» · veredicto OK. Restaurado por git, byte-limpo.
+
+    DEPOIS (o teste que o flake exige): `--scenario all` duas vezes seguidas →
+    «harness ran 24 scenario(s) … in 247s» ×2, zero falhas, e `counted by identity: 4 … 0 de
+    fora` nas duas.
+
+### O reinício aconteceu, e o número real é mais modesto do que o do *fixture*
+
+Com o processo novo em pé, no directório real deste projecto (15 ficheiros, **64,8 MB**):
+
+    1º /api/sessions  10,1 ms   ·   2º  0,8 ms   ·   3º  0,6 ms
+
+Os 196 ms que citei eram o *parse* completo, sem o corte antecipado que a cache permitiu; na
+app o primeiro pedido já corta cedo e a cache do SO estava quente. A poupança visível aqui é
+~12×, e maior com a cache do SO fria. Log sem *tracebacks*, nenhum ficheiro apagado.
