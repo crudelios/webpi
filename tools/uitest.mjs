@@ -1453,13 +1453,25 @@ if (want("order")) {
     handlePiEvent({ type: 'message_end', message: { role: 'assistant', content: [
       { type: 'text', text: 'antes da tool. ' }, { type: 'text', text: 'depois da tool. ' }],
       usage: { input: 1200, output: 340, cacheRead: 8000 }, timestamp: Date.now() } });
+    // THE RULE (AGENTS.md): a scenario counts only what it caused. This fixture wipes the
+    // chat, so the chat is its own for one synchronous moment — and a redraw still walking
+    // from an EARLIER scenario (batchInsert, a deferred fullResync) inserts bubbles into it
+    // during the wait below. Counting chat.children then made this scenario red in a full
+    // run and green alone, for a year, over a bubble it never painted. So the elements this
+    // sequence produced are STAMPED, synchronously, and every measurement walks the stamp —
+    // foreign nodes are counted and named, never charged to the app.
+    const mine = [...chat.children];
+    mine.forEach((c) => { c.__ord = 1; });
     await new Promise(r => setTimeout(r, 200));
-    const asst = [...chat.querySelectorAll('.msg.assistant')];
-    return { order: [...chat.children].map(c => c.className.replace('msg ', '').split(' ')[0]),  // .hasres etc. are extras
+    const own = mine.filter((c) => c.isConnected && c.__ord);
+    const foreign = [...chat.children].filter((c) => !c.__ord);
+    const asst = own.filter((e) => e.classList.contains('assistant'));
+    return { order: own.map(c => c.className.replace('msg ', '').split(' ')[0]),  // .hasres etc. are extras
       texts: asst.map(e => (e.querySelector('.md').textContent || '').replace(/\s+/g, ' ').trim()),
       tokens: asst.map(e => (e.__k && e.__k.usage) ? e.__k.usage.output : null),
       dup: (asst.map(e => e.querySelector('.md').textContent).join('').match(/antes da tool/g) || []).length,
-      html: asst.map(e => e.querySelector('.md').innerHTML) };
+      html: asst.map(e => e.querySelector('.md').innerHTML),
+      foreign: foreign.map((c) => c.className || c.tagName) };
   })()`;
   const o = await ev(ord) || {};
   const want = 'assistant,thinking,tool,assistant';
@@ -1473,6 +1485,7 @@ if (want("order")) {
   console.log(`  DOM: ${(o.order || []).join(' → ')}  (want ${want})`);
   console.log(`  segments: ${JSON.stringify(o.html)} — "antes" appears ${o.dup}× (want 1)`);
   console.log(`  tokens of the message on the last segment: ${o.tokens && o.tokens[o.tokens.length - 1]} (want 340)`);
+  console.log(`  counted by identity: ${(o.order || []).length} bolhas deste cenário · ${o.foreign ? o.foreign.length : 0} de fora (${'não contadas' === '' ? '' : 'não contadas'}${o.foreign && o.foreign.length ? ': ' + o.foreign.join(', ') : ''})`);
   console.log(`  ${okOrder && okNoDup && okTokens ? "OK — segments in pi's order, no duplicated text" : "PROBLEM — ordering or duplicated text"}`);
 }
 
