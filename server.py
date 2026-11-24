@@ -697,7 +697,12 @@ def session_times(cwd=None, session=None):
     """Real per-assistant-message durations, in ms, read from the session JSONL.
     Inner message timestamps mark creation; entry timestamps mark APPEND — the
     difference between consecutive entries is the real generation time
-    (inner timestamps are useless: consecutive ones differ by ~1ms)."""
+    (inner timestamps are useless: consecutive ones differ by ~1ms).
+
+    It also COUNTS the session's compactions, because this is the one walk that reads the
+    whole file per redraw and a `compaction` entry is right there on the way: counting them
+    costs one comparison per line, where a second route would cost a second parse of a
+    multi-megabyte file (measured: a 2.7 MB session is this walk, ~10 ms)."""
     path = None
     if session:
         # the same confinement as delete_session: only a .jsonl inside the
@@ -718,16 +723,19 @@ def session_times(cwd=None, session=None):
             if files:
                 path = files[0]
     if path is None:
-        return [], []
+        return [], [], 0
     def iso(ts):
         return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
-    out, tools, prev = [], [], None
+    out, tools, prev, comp = [], [], None, 0
     try:
         with open(path, "r", encoding="utf-8") as fh:
             for line in fh:
                 try:
                     e = json.loads(line)
                 except json.JSONDecodeError:
+                    continue
+                if e.get("type") == "compaction":
+                    comp += 1
                     continue
                 if e.get("type") != "message":
                     continue
@@ -747,8 +755,8 @@ def session_times(cwd=None, session=None):
                 if ts:
                     prev = ts
     except OSError:
-        return [], []
-    return out, tools
+        return [], [], comp
+    return out, tools, comp
 
 
 # The expensive half of a session row: the header, the name and the first user
@@ -971,8 +979,8 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/session_times":
             cwd = (self._query().get("cwd") or [""])[0]
             session = (self._query().get("session") or [""])[0]
-            times, tools = session_times(cwd or None, session or None)
-            return self._json({"times": times, "tools": tools})
+            times, tools, comp = session_times(cwd or None, session or None)
+            return self._json({"times": times, "tools": tools, "compactions": comp})
         if route == "/api/live_turn":
             # the part of the answer that exists only in the live stream: what a page
             # that was not there for it asks for (see LiveFold). Logged, because

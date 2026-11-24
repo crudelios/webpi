@@ -162,6 +162,24 @@ def boot(port, box):
         json.dumps({'type': 'message', 'timestamp': '2026-01-01T00:00:01.000Z',
                     'message': {'role': 'user', 'content': 'pedindo para renomear'}}),
     ]) + '\n')
+    # a session that HAS been compacted twice. The count is what the sidebar prints in
+    # parentheses after the context window, and this walk is also the one that produces
+    # the durations — so the fixture carries a tool pair on purpose: a compaction entry
+    # must not stop the durations around it.
+    (sdir / 'compacted.jsonl').write_text('\n'.join([
+        json.dumps({'type': 'session', 'id': 'sess-compacted',
+                    'timestamp': '2026-01-01T00:00:00.000Z'}),
+        json.dumps({'type': 'message', 'timestamp': '2026-01-01T00:00:01.000Z',
+                    'message': {'role': 'user'}}),
+        json.dumps({'type': 'compaction', 'id': 'cmp-1', 'timestamp': '2026-01-01T00:00:02.000Z',
+                    'firstKeptEntryId': 'x', 'tokensBefore': 246000}),
+        json.dumps({'type': 'message', 'timestamp': '2026-01-01T00:00:03.000Z',
+                    'message': {'role': 'toolResult', 'toolCallId': 'tc-comp'}}),
+        json.dumps({'type': 'compaction', 'id': 'cmp-2', 'timestamp': '2026-01-01T00:00:04.000Z',
+                    'firstKeptEntryId': 'y', 'tokensBefore': 247000}),
+        json.dumps({'type': 'message', 'timestamp': '2026-01-01T00:00:05.000Z',
+                    'message': {'role': 'toolResult', 'toolCallId': 'tc-comp2'}}),
+    ]) + '\n')
     # the worst case for the preview scan: NO user message and no rename anywhere,
     # so every line of a multi-megabyte file has to be parsed. This is what makes
     # the cache's cost difference visible instead of asserted out of thin air.
@@ -255,6 +273,20 @@ def main():
         j = jbody(bd)
         check('session_times_legit_works', st == 200 and any(t[0] == 'tc-inside' for t in j.get('tools', [])),
               f'{st} {json.dumps(j)[:90]}')
+        # the compaction count: it is a fact about the FILE, printed in the sidebar next to
+        # the context window. Two opposing checks, because a counter that never moves and a
+        # counter that counts everything both look plausible in a single test.
+        st, _, bd, _ = get(port, f'/api/session_times?session={inside}/compacted.jsonl')
+        jc = jbody(bd)
+        check('compactions_counted', jc.get('compactions') == 2, f'comp={jc.get("compactions")!r}')
+        check('compactions_do_not_break_times',
+              any(t[0] == 'tc-comp' for t in jc.get('tools', []))
+              and any(t[0] == 'tc-comp2' for t in jc.get('tools', [])),
+              f'tools={jc.get("tools")!r}')
+        st, _, bd, _ = get(port, f'/api/session_times?session={inside}/inside.jsonl')
+        jc0 = jbody(bd)
+        check('compactions_none_says_zero', jc0.get('compactions') == 0,
+              f'comp={jc0.get("compactions")!r} (um ficheiro sem compactacoes nao pode herdar a contagem do vizinho)')
 
         # -- the one destructive verb ----------------------------------------
         st, _, bd, _ = post(port, '/api/delete_session', {'path': str(inside / 'notsession.txt')})

@@ -3983,9 +3983,39 @@ if (want("nav")) {
       const three = read(); const dirPt = dirRead();
       const stB = stTxt();      // read with NO harness repaint: the app re-said them, or it did not
       sel.value = lg; sel.dispatchEvent(new Event('change'));
+      // THE COMPACTATION COUNT — the parenthetical the app paints after the context window.
+      // It is a fact about the FILE, so each half is owned by a different probe: the server
+      // half is tools/servercheck.py's, this half is the painter's, fed the answer exactly as
+      // the server sends it. Rules asserted: a parenthesis with the PLURAL word, one with the
+      // SINGULAR word, NO parenthesis at all for zero or for a missing answer, none for an
+      // answer about a session that is not the one open, and the WORD is chrome — a language
+      // swap re-says it with no harness repaint.
+      const wasComp = LAST_COMP;
+      const compLine = (n, key) => {
+        LAST_COMP = (n === null) ? null : { key: (key === undefined ? (activeSession || activeCwd) : key), n: n };
+        paintStats(SD);
+        const k = stats.children[1];
+        return k ? k.textContent : '';
+      };
+      const ctxWant = T('stats_context_lbl') + ' ' + T('stats_context_val',
+                        { p: fmtPct(SD.contextUsage.percent), w: fmt(262144) });
+      const c2 = compLine(2), c1 = compLine(1), c0 = compLine(0), cNull = compLine(null);
+      const cStale = compLine(3, '/algum/outro/ficheiro.jsonl');
+      LAST_COMP = { key: activeSession || activeCwd, n: 12 }; paintStats(SD);
+      const cPt = stats.children[1].textContent;
+      sel.value = (lg === 'en' ? 'pt' : 'en'); sel.dispatchEvent(new Event('change'));
+      const cOther = stats.children[1].textContent;
+      const cWantOther = T('stats_context_lbl') + ' ' + T('stats_context_val',
+                          { p: fmtPct(SD.contextUsage.percent), w: fmt(262144) })
+                        + ' (12 ' + PL('compactions', 12) + ')';
+      sel.value = lg; sel.dispatchEvent(new Event('change'));
+      LAST_COMP = wasComp; paintStats(SD);
+      const compR = { want: ctxWant, c2: c2, c1: c1, c0: c0, cNull: cNull, cStale: cStale,
+                      cPt: cPt, cOther: cOther, cWantOther: cWantOther,
+                      w1: PL('compactions', 1), w2: PL('compactions', 2) };
       updateStatus(...was); LAST_SESSIONS = wasSess; renderSessions();
       LAST_STATS = wasStats; if (wasStats) paintStats(wasStats); else stats.textContent = '';
-      return { one, two, three, dir0, dir1, dirPt, row0, statsIn, stA, stB, lang: lg }; })()`) || {};
+      return { one, two, three, dir0, dir1, dirPt, row0, statsIn, stA, stB, comp: compR, lang: lg }; })()`) || {};
   const a0 = ai.one || {}, a1 = ai.two || {}, a2 = ai.three || {};
   // the weight is the CSS's, not the <b> tag's: the UA default is 700 and the app asks for
   // ONE step (600), so the guard compares against the number declared in app.css — a rule
@@ -3996,6 +4026,16 @@ if (want("nav")) {
   // stops matching its own selector is invisible to a >= check)
   const hD = ai.dir0 || {}, hD1 = ai.dir1 || {}, hDP = ai.dirPt || {}, stIn = ai.statsIn || {};
   const sA = ai.stA || {}, sB = ai.stB || {};
+  // the parenthetical: relations, not spellings — the words come from the page's own
+  // dictionary, so this says nothing about which language the fixture happens to start in
+  const cr = ai.comp || {};
+  const compOk = !!cr.want
+    && cr.c2.indexOf(cr.want + ' (2 ') === 0 && cr.c2.endsWith(')') && cr.c2.length > cr.want.length
+    && cr.c1.indexOf(cr.want + ' (1 ') === 0 && cr.c1.endsWith(')')
+    && cr.c0 === cr.want && cr.cNull === cr.want && cr.cStale === cr.want
+    && cr.cPt.indexOf(cr.want + ' (12 ') === 0
+    && cr.cOther === cr.cWantOther && cr.cOther !== cr.cPt
+    && !!cr.w1 && !!cr.w2 && cr.w1 !== cr.w2;
   // the weight the CSS declares for the label, read from the file rather than trusted:
   // the app asks for ONE step (600), and a rule that stopped matching its own selector
   // would leave the label at 400 while every text check stayed green
@@ -4057,6 +4097,7 @@ if (want("nav")) {
   console.log(`  rótulos    : ${JSON.stringify(sA.lbl)} maiúsculo ${(sA.cap||[]).join(',')} · peso ${(sA.lblW||[]).join(',')} (a css diz ${stLblCss}), número ${(sA.valW||[]).join(',')} · espaço depois do rótulo ${(sA.spaced||[]).join(',')}; no outro idioma: ${JSON.stringify(sB.lbl)} peso ${(sB.lblW||[]).join(',')}`);
   console.log(`  no idioma  : ${JSON.stringify(sA.lang)} → ${JSON.stringify(sB.lang)}: ${JSON.stringify((sB.words || []))} (re-dito pela app, sem o harness pintar)`);
   console.log(`  tokens em  : Sessão ativa ${stIn.inActive}, fora do bloco do modelo ${stIn.notInModel}, depois dos 4 botões ${stIn.afterActions}; visível a correr ${JSON.stringify(stIn.shownRunning)}, ao parar ${JSON.stringify(stIn.hiddenNow)}, a correr de novo ${JSON.stringify(stIn.shownAgain)}`);
+  console.log(`  compactaçōes: ${JSON.stringify(cr.c2)} · 1: ${JSON.stringify(cr.c1)} · zero: ${JSON.stringify(cr.c0)} · sem resposta: ${JSON.stringify(cr.cNull)} · doutro ficheiro: ${JSON.stringify(cr.cStale)} · troca de idioma: ${JSON.stringify(cr.cPt)} → ${JSON.stringify(cr.cOther)}`);
   console.log(`  active row : lit ${doors.live0 && doors.live0.lit} → ${JSON.stringify(doors.live0 && doors.live0.which)}; others clean ${doors.live0 && doors.live0.othersClean}; after a change of active WITHOUT a redraw: same nodes ${doors.live1 && doors.live1.sameNodes}, now lit ${JSON.stringify(doors.live1 && doors.live1.which)}, old row dimmed ${doors.live1 && doors.live1.oldRowDimmed}; nothing lit with no active ${doors.liveOff}`);
   console.log(`  same rule  : session rows ${JSON.stringify(doors.subs.map(s => s.split(' · ')[0]))} (one year away, the other must show its year); lightbox strip ${JSON.stringify(doors.ctx.split(' · ')[1])} (this year: no year, same date format as the list)`);
   await cdp("Emulation.clearDeviceMetricsOverride"); await sleep(200);
@@ -4081,7 +4122,7 @@ if (want("nav")) {
     fitMHead: fitM.head, fitMTxt: fitM.txt, fitMTall: fitM.tall,
     noYear, tOk, tRowOk, doorOk, liveOk, ttOk, headOk, headSwapOk, scrollable, headFixed, headOwned,
     narrowOk, wideOk, wideGrowOk, loadOk, contentOk, tokTiers, tokSrcOk, roomOk, activeNameOk,
-    fadeMidOk, endsOk, cuesWideOk, shapeOk, rampOk, seamOk, spanOk, hoverWashOk, errs: errs.length }).map(([k, v]) => k + '=' + v).join(' '));
+    fadeMidOk, endsOk, cuesWideOk, shapeOk, rampOk, seamOk, spanOk, hoverWashOk, compOk, errs: errs.length }).map(([k, v]) => k + '=' + v).join(' '));
   // the date the DESKTOP list prints. Reported 2025-11-22 from a 2560x1440 screenshot
   // ONE rule in both tiers (decided 2026-11-23: the desktop list asked once for «a data por
   // extenso, com ano» and that made the same formatter print two different facts depending on
@@ -4156,7 +4197,7 @@ if (want("nav")) {
   console.log(`  data (desktop): ${JSON.stringify((ndWide.dates || []))} — mesma regra do telemovel ${(ndWide.dates || []).join('|') === (ndP.dates || []).join('|')}, caixa que a contem ${ndWide.fits}`);
   console.log(`  data (telemovel): ${JSON.stringify((ndP.dates || []))} — a de hoje e a deste ano sem ano, a de outro ano com ele`);
   console.log(`  sem fuga p/ sidebar: ${JSON.stringify((nd.sub || []).map(x => x.split(' · ')[0]))}`);
-  const navOk = gate0 && gate1 && gate1List && gate2 && gate3 && gate3List
+  const navOk = compOk && gate0 && gate1 && gate1List && gate2 && gate3 && gate3List
     && chipOk && capOk && capPtOk && capBackOk && sameGlyph && glyphOk && floorOk && listOk && cntOk && modalOk && fadeOk && backRest && backOn
     && jumpOk && noYank && closeOk && fabOk && popMobile && untouched && fabBottomOk
     && backOk && fabBack && chipDoorOk && reopenOk && chipGridOk && pagerShown && counted && grows && done && swapOk

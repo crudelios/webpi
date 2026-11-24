@@ -40,7 +40,10 @@ const $ = id => document.getElementById(id);
 //                      ONE card; cleared whenever the chat is wiped); HIST_DUR/
 //                      HIST_TOOLS (from /api/session_times — also the missing
 //                      duration that marks a tool run as interrupted, unless a
-//                      turn is open: syncLiveTail); orphanOut (the output a just-
+//                      turn is open: syncLiveTail); LAST_COMP (quantas compactações o
+//                      FICHEIRO da sessão em ecrã teve — chega com esses tempos, porque
+//                      é a mesma varredura; paintStats é o único pintor e só pinta a
+//                      resposta da sessão que ainda está aberta); orphanOut (the output a just-
 //                      wiped running card had, handed to the card the redraw
 //                      re-creates); BRANCH/BRANCH_CUT/FRONTIER (the pager).
 //   the SSE link       sse, lastEventAt (any arriving event stamps it), sseSince
@@ -213,6 +216,8 @@ const I18N = {
     stats_tokens_val: '{i} in / {o} out',
     stats_context_lbl: 'Contexto:',
     stats_context_val: '{p}% de {w}',
+    compactions_s: 'compactação',
+    compactions_p: 'compactações',
     interface: 'Interface',
   },
   en: {
@@ -322,6 +327,8 @@ const I18N = {
     stats_tokens_val: '{i} in / {o} out',
     stats_context_lbl: 'Context:',
     stats_context_val: '{p}% of {w}',
+    compactions_s: 'compaction',
+    compactions_p: 'compactions',
     interface: 'Interface',
   },
 };
@@ -927,6 +934,7 @@ async function launch(cwd, session) {
   chatDrawn = false;                 // nothing of the new session is drawn yet
   liveJoinedMid = false;             // a new session has not joined anything in flight
   liveStarts.clear(); liveMidBlock = false;
+  LAST_COMP = null;                // the old session's compactions are not this one's fact
   liveMsgEls = [];
   liveAssistantEl = null; liveText = '';
   closeSidebar();
@@ -974,10 +982,16 @@ function sessionReady() {          // session launched and process alive
     // real per-message durations, read from the JSONL (the inner timestamp is useless)
     const q = activeSession ? '?session=' + encodeURIComponent(activeSession)
               : activeCwd ? '?cwd=' + encodeURIComponent(activeCwd) : null;
-    const timesP = q ? api('/api/session_times' + q).then(d => [d.times || [], d.tools || []]) : Promise.resolve([[], []]);
-    timesP.catch(() => [[], []]).then(([times, tools]) => {
+    const timesP = q ? api('/api/session_times' + q).then(d => [d.times || [], d.tools || [],
+                                                    d.compactions == null ? null : d.compactions])
+                     : Promise.resolve([[], [], null]);
+    timesP.catch(() => [[], [], null]).then(([times, tools, comp]) => {
       HIST_DUR = new Map(times);
       HIST_TOOLS = new Map(tools);
+      // the count belongs to the FILE that was scanned, not to «whatever is open now»:
+      // an answer about a session the reader already left must not paint a number here.
+      LAST_COMP = comp == null ? null : { key: activeSession || activeCwd, n: comp };
+      if (LAST_STATS) paintStats(LAST_STATS);   // the line already on screen gains its parenthesis
       HIST_CARDS.clear(); HIST_ORPHANS.clear();   // ids must not cross sessions
       chat.innerHTML = '';
       // the wipe detached a busy line raised before the history arrived; take it out
@@ -1096,10 +1110,18 @@ function paintStats(d) {
   const t = (d && d.tokens) || {}, cu = (d && d.contextUsage) || {};
   const box = $('stats');
   box.textContent = '';
+  const ctx = statLine('stats_context_lbl', 'stats_context_val',
+                       { p: fmtPct(cu.percent), w: fmt(cu.contextWindow) });
   box.append(
     statLine('stats_tokens_lbl', 'stats_tokens_val', { i: fmt(t.input), o: fmt(t.output) }),
-    statLine('stats_context_lbl', 'stats_context_val',
-             { p: fmtPct(cu.percent), w: fmt(cu.contextWindow) }));
+    ctx);
+  // how many times this session has already been compacted, in parentheses after the window.
+  // NO parenthesis when there are none: an empty bracket would be chrome for a thing that
+  // never happened. The count is pi's fact (it comes from the file); the WORD is ours, so
+  // PL() picks the form and a language swap re-says it — the swap already calls paintStats,
+  // which is why this needs no data-lbl of its own.
+  const c = LAST_COMP && LAST_COMP.key === (activeSession || activeCwd) ? LAST_COMP.n : 0;
+  if (c > 0) ctx.append(' (', String(c), ' ', PL('compactions', c), ')');
 }
 // One line of the sidebar's numbers, as TWO nodes: the WORD is chrome (capital, and the
 // app's one bold step) while the number is not. The space between them is a text node on
@@ -3598,6 +3620,7 @@ let liveSplit = 0, lastLiveBubble = null;
 // message must never be handed this message's text).
 let liveStarts = new Set(), liveMidBlock = false, liveMsgEpoch = 0;
 let HIST_DUR = new Map(), HIST_TOOLS = new Map(), turnThink = [];
+let LAST_COMP = null;   // {key, n}: as compactações do ficheiro da sessão em ecrã
 let orphanOut = new Map();   // toolCallId -> the output text a wiped running card showed
 let compactNotice = null;   // the 🗜 line that lives only while compacting
 let compactTxt = '';        // the wording the event gave us (it knows the reason)
