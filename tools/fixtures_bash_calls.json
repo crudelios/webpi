@@ -1,0 +1,938 @@
+[
+ {
+  "role": "assistant",
+  "timestamp": 1793015755702,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_cbb14ff513294ee784426ede",
+    "name": "bash",
+    "arguments": {
+     "command": "find . -type f -name \"*.py\" | head -50 && echo \"---\" && ls app"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793015761710,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_bab26e9c9ae84a5696a378cd",
+    "name": "read",
+    "arguments": {
+     "path": "./app/server.py"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793015763062,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_efc41646854b433e9bf6f3ac",
+    "name": "bash",
+    "arguments": {
+     "command": "ls -la; nvidia-smi --query-gpu=index,name,memory.total,memory.used --format=csv 2>/dev/null || echo \"no nvidia-smi here\""
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793015779345,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_73ec8d1171bf4ede9bbd1e5c",
+    "name": "read",
+    "arguments": {
+     "path": "docker-compose.yml"
+    }
+   },
+   {
+    "type": "toolCall",
+    "id": "call_a092af8307bb41bba2de6d04",
+    "name": "read",
+    "arguments": {
+     "path": "Dockerfile"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793015784286,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_1cdbfdbe55aa4effb11deaa8",
+    "name": "bash",
+    "arguments": {
+     "command": "cat requirements.txt; ls experimental tests app/static | head -30"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793015828851,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_c00ba42fd5d44d27b1725abc",
+    "name": "bash",
+    "arguments": {
+     "command": "grep -n \"queue_position\\|ahead\\|并发\\|concurren\" app/static/app.js tests/server_smoke.py | head"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793015831744,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_6621c96978f643d693429fdf",
+    "name": "read",
+    "arguments": {
+     "path": "tests/server_smoke.py"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793015835333,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_bca99745aee24ef3acf63d01",
+    "name": "edit",
+    "arguments": {
+     "path": "app/server.py",
+     "edits": [
+      {
+       "oldText": "model_size = \"large-v3\"\ndevice = \"cuda\"         \nbatch_size = 4         \nhf_token = os.getenv(\"HF_TOKEN\")\n\n# --- WORKER DE CUDA (processo separado) ---\n# O processo principal NUNCA importa torch/whisperx: serve HTML/vendor/WS/uploads\n# com pegada mínima. O trabalho pesado vive num processo worker que:",
+       "newText": "model_size = \"large-v3\"\ndevice = \"cuda\"   # cada worker tem CUDA_VISIBLE_DEVICES do SEU GPU -> \"cuda\" = GPU físico do slot\n\n# batch_size: maior = mais VRAM e mais rápido, até saturar o GPU.\n# BATCH_SIZE aplica-se a todos os GPUs; BATCH_SIZES (lista separada por vírgulas,\n# um valor por GPU, ex: \"48,16\") ajusta por placa conforme a VRAM.\nbatch_size = int(os.getenv(\"BATCH_SIZE\", \"16\"))\n_batch_sizes_env = os.getenv(\"BATCH_SIZES\", \"\")\nbatch_sizes = [int(x) for x in _batch_sizes_env.replace(\" \", \"\").split(\",\") if x != \"\"] or None\n\n# Multi-GPU: NUM_WORKERS slots (1 processo worker por GPU, GPU_IDS). Jobs diferentes\n# correm em paralelo, um por GPU. O modelo WhisperX não distribui UM job por vários\n# GPUs — o ganho é throughput (jobs simultâneos), não latência de um único ficheiro.\nnum_workers = int(os.getenv(\"NUM_WORKERS\", \"2\"))\ngpu_ids = [int(x) for x in os.getenv(\"GPU_IDS\", \"0,1\").replace(\" \", \"\").split(\",\") if x != \"\"]\nhf_token = os.getenv(\"HF_TOKEN\")\n\n# --- WORKERS DE CUDA (processos separados, um por GPU) ---\n# O processo principal NUNCA importa torch/whisperx: serve HTML/vendor/WS/uploads\n# com pegada mínima. O trabalho pesado vive em processos worker que:"
+      },
+      {
+       "oldText": "      2. TERMINa sozinho após WORKER_IDLE_TIMEOUT sem jobs -> o SO liberta VRAM e RAM\n         a sério (algo impossível de fazer de dentro de um processo torch vivo)\n      3. pode ser KILLED se encravar (WORKER_STALL_SECS sem heartbeat)",
+       "newText": "      2. TERMINa sozinho após WORKER_IDLE_TIMEOUT sem jobs -> o SO liberta VRAM e RAM\n         a sério (algo impossível de fazer de dentro de um processo torch vivo)\n      3. pode ser KILLED se encravar (WORKER_STALL_SECS sem heartbeat) — só o slot\n         encravado morre, o outro GPU continua a trabalhar"
+      },
+      {
+       "oldText": "# Garante que só um pipeline corre de cada vez (evita picos de VRAM com uploads simultâneos)\npipeline_lock = asyncio.Lock()",
+       "newText": "# (A serialização de jobs vive no semaphore do WorkerPool: um job por slot/GPU.)"
+      },
+      {
+       "oldText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q):",
+       "newText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q, w_batch_size: int):"
+      },
+      {
+       "oldText": "    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=batch_size, language=\"pt\")",
+       "newText": "    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=w_batch_size, language=\"pt\")"
+      },
+      {
+       "oldText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q):",
+       "newText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q, w_batch_size: int):"
+      },
+      {
+       "oldText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q)",
+       "newText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q, w_batch_size)"
+      },
+      {
+       "oldText": "def _worker_main(task_q, status_q, cancel_q):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()})\")",
+       "newText": "def _worker_main(task_q, status_q, cancel_q, gpu_id, w_batch_size):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    # ANTES de qualquer import de torch: este processo passa a ver apenas o GPU do\n    # seu slot. Daí o código usar \"cuda\"/índice 0 — que é o GPU físico (gpu_id).\n    os.environ[\"CUDA_VISIBLE_DEVICES\"] = str(gpu_id)\n    import torch\n    if not torch.cuda.is_available():\n        # falha rápida e legível em vez de esperar WORKER_STALL_SECS por um timeout\n        log(\"[WORKER]\", f\"sem CUDA no gpu {gpu_id} — a terminar\")\n        status_q.put({\"session_id\": None, \"type\": \"ERROR\",\n                      \"msg\": f\"GPU {gpu_id} indisponível no container (ver GPUs expostos).\"})\n        return\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()}, gpu={gpu_id}, batch={w_batch_size})\")"
+      },
+      {
+       "oldText": "        if job is None:  # shutdown pedido pelo pai\n            return\n        _run_worker_job(job, status_q, models, cancel_q)\n\n# ============================================================================\n# POOL do lado do pai (nunca toca em CUDA)\n# ============================================================================\n\nclass WorkerPool:\n    def __init__(self):\n        self.ctx = mp.get_context(\"spawn\")  # spawn (não fork): seguro com CUDA\n        self.proc = None\n        self.task_q = None\n        self.status_q = None\n        self.cancel_q = None  # fila de job_ids a cancelar (ints picklables — ao contrário de mp.Event)\n\n    def ensure(self):\n        \"\"\"Bloqueante; chamar via asyncio.to_thread.\"\"\"\n        if self.proc is not None and not self.proc.is_alive():\n            self.proc.close()\n            self.proc, self.task_q, self.status_q, self.cancel_q = None, None, None, None\n        if self.proc is None:\n            self.task_q = self.ctx.Queue()\n            self.status_q = self.ctx.Queue()\n            self.cancel_q = self.ctx.Queue()\n            self.proc = self.ctx.Process(target=_worker_main,\n                                         args=(self.task_q, self.status_q, self.cancel_q), daemon=True)\n            self.proc.start()\n            log(\"[POOL]\", f\"worker iniciado (pid={self.proc.pid})\")\n\n    def request_cancel(self, job_id: str) -> bool:\n        \"\"\"Pede cancelamento de um job em curso; o worker verifica ENTRE etapas.\"\"\"\n        if self.cancel_q is None:\n            return False\n        try:\n            self.cancel_q.put(job_id)\n            return True\n        except Exception:\n            return False\n\n    def kill(self):\n        \"\"\"Mata um worker encravado — a única forma real de abortar CUDA pendurado.\"\"\"\n        if self.proc is not None:\n            log(\"[POOL]\", f\"a matar worker pid={self.proc.pid}\")\n            self.proc.terminate()\n            self.proc.join(timeout=5)\n            if self.proc.is_alive():\n                self.proc.kill()\n                self.proc.join()\n            self.proc.close()\n        self.proc, self.task_q, self.status_q, self.cancel_q = None, None, None, None\n\n    def shutdown(self, grace: float = 10.0):\n        \"\"\"Paragem GRACIOSA: envia sentinela None; o worker termina após o job atual.\n        Se encerrar no timeout, recorre a kill.\"\"\"\n        if self.proc is None:\n            return\n        log(\"[POOL]\", f\"a pedir shutdown gracioso do worker pid={self.proc.pid}\")\n        try:\n            self.task_q.put(None)\n        except Exception:\n            pass\n        self.proc.join(timeout=grace)\n        if self.proc.is_alive():\n            self.kill()\n        else:\n            self.proc.close()\n            self.proc, self.task_q, self.status_q, self.cancel_q = None, None, None, None",
+       "newText": "        if job is None:  # shutdown pedido pelo pai\n            return\n        _run_worker_job(job, status_q, models, cancel_q, w_batch_size)\n\n# ============================================================================\n# POOL do lado do pai (nunca toca em CUDA)\n# N slots = N GPUs. Cada slot tem o seu processo worker, as suas filas, o seu\n# cache de modelos e o seu batch_size (a VRAM disponível difere entre placas).\n# ============================================================================\n\nclass Slot:\n    \"\"\"Um posto de trabalho: 1 processo worker <-> 1 GPU.\"\"\"\n    def __init__(self, index: int):\n        self.index = index\n        self.gpu = gpu_ids[index] if index < len(gpu_ids) else index\n        self.batch = batch_sizes[index] if batch_sizes and index < len(batch_sizes) else batch_size\n        self.proc = None\n        self.task_q = None\n        self.status_q = None\n        self.cancel_q = None  # fila de job_ids a cancelar (ints picklables — ao contrário de mp.Event)\n        self.busy = False\n\nclass WorkerPool:\n    def __init__(self):\n        self.ctx = mp.get_context(\"spawn\")  # spawn (não fork): seguro com CUDA\n        self.slots = [Slot(i) for i in range(max(1, num_workers))]\n        # substitui a antiga pipeline_lock: tantos jobs em paralelo quantos os slots\n        self.semaphore = asyncio.Semaphore(len(self.slots))\n        self._cv = threading.Condition()  # protege slot.busy e a escolha de slot\n\n    def acquire(self) -> \"Slot\":\n        \"\"\"Bloqueante (em thread): devolve o primeiro slot livre.\"\"\"\n        with self._cv:\n            while True:\n                for s in self.slots:\n                    if not s.busy:\n                        s.busy = True\n                        return s\n                self._cv.wait()\n\n    def release(self, slot: \"Slot\"):\n        with self._cv:\n            if slot.busy:\n                slot.busy = False\n                self._cv.notify_all()\n\n    def ensure(self, slot: \"Slot\"):\n        \"\"\"Garante o processo do slot vivo; bloqueante; chamar via asyncio.to_thread.\"\"\"\n        if slot.proc is not None and not slot.proc.is_alive():\n            slot.proc.close()\n            slot.proc, slot.task_q, slot.status_q, slot.cancel_q = None, None, None, None\n        if slot.proc is None:\n            slot.task_q = self.ctx.Queue()\n            slot.status_q = self.ctx.Queue()\n            slot.cancel_q = self.ctx.Queue()\n            slot.proc = self.ctx.Process(target=_worker_main,\n                                         args=(slot.task_q, slot.status_q, slot.cancel_q,\n                                               slot.gpu, slot.batch), daemon=True)\n            slot.proc.start()\n            log(f\"[POOL slot{slot.index}]\", f\"worker iniciado (pid={slot.proc.pid}, \"\n                                            f\"gpu={slot.gpu}, batch={slot.batch})\")\n\n    def request_cancel(self, job_id: str) -> bool:\n        \"\"\"Pede cancelamento; faz broadcast às filas dos workers vivos — cada worker\n        só repara no job_id que estiver a executar (comparação por id).\"\"\"\n        sent = False\n        for s in self.slots:\n            if s.cancel_q is None:\n                continue\n            try:\n                s.cancel_q.put(job_id)\n                sent = True\n            except Exception:\n                pass\n        return sent\n\n    def kill(self, slot: \"Slot\"):\n        \"\"\"Mata o worker de UM slot — a única forma real de abortar CUDA pendurado.\n        O outro GPU continua a servir; o slot morto é recriado no próximo job.\"\"\"\n        if slot.proc is not None:\n            log(f\"[POOL slot{slot.index}]\", f\"a matar worker pid={slot.proc.pid}\")\n            slot.proc.terminate()\n            slot.proc.join(timeout=5)\n            if slot.proc.is_alive():\n                slot.proc.kill()\n                slot.proc.join()\n            slot.proc.close()\n        slot.proc, slot.task_q, slot.status_q, slot.cancel_q = None, None, None, None\n        self.release(slot)\n\n    def live_workers(self) -> int:\n        return sum(1 for s in self.slots if s.proc is not None and s.proc.is_alive())\n\n    def shutdown(self, grace: float = 10.0):\n        \"\"\"Paragem GRACIOSA de todos os workers: sentinela None em cada fila; cada\n        worker termina após o job atual. Se encravar no timeout, recorre a kill.\"\"\"\n        for s in self.slots:\n            if s.proc is None:\n                continue\n            log(f\"[POOL slot{s.index}]\", f\"a pedir shutdown gracioso do worker pid={s.proc.pid}\")\n            try:\n                s.task_q.put(None)\n            except Exception:\n                pass\n        for s in self.slots:\n            if s.proc is None:\n                continue\n            s.proc.join(timeout=grace)\n            if s.proc.is_alive():\n                self.kill(s)\n            else:\n                s.proc.close()\n                s.proc, s.task_q, s.status_q, s.cancel_q = None, None, None, None"
+      },
+      {
+       "oldText": "    jtag = f\"[JOB {job.id}]\"\n    pool.ensure()\n    if job.cancelled:  # cancelado entre o check na lock e o put\n        log(jtag, \"deslistado antes da entrega ao worker\")\n        asyncio.run_coroutine_threadsafe(\n            manager.send_to_session(job.session_id, {\n                \"type\": \"CANCELLED\", \"jobId\": job.id,\n                \"msg\": \"Job cancelado antes de começar.\"}), loop)\n        return\n    # O payload tem de ser PICKLABLE (viaja por Queue): strings + bytes, nada de\n    # objectos de sincronização. O cancel vai pela pool.cancel_q como job_id.\n    pool.task_q.put({\"audio\": job.audio, \"session_id\": job.session_id, \"job_id\": job.id})\n    log(jtag, \"entregue ao worker\")\n    while True:\n        try:\n            msg = pool.status_q.get(timeout=WORKER_STALL_SECS)\n        except pyqueue.Empty:\n            log(jtag, f\"worker sem sinais há {WORKER_STALL_SECS:.0f}s — provável CUDA encravado. A matar.\")\n            pool.kill()",
+       "newText": "    jtag = f\"[JOB {job.id}]\"\n    slot = pool.acquire()  # bloqueia até haver um GPU livre (o semaphore já limitou à entrada)\n    try:\n        pool.ensure(slot)\n        if job.cancelled:  # cancelado entre o check na lock e o put\n            log(jtag, \"deslistado antes da entrega ao worker\")\n            asyncio.run_coroutine_threadsafe(\n                manager.send_to_session(job.session_id, {\n                    \"type\": \"CANCELLED\", \"jobId\": job.id,\n                    \"msg\": \"Job cancelado antes de começar.\"}), loop)\n            return\n        log(jtag, f\"slot {slot.index} -> gpu {slot.gpu} (batch {slot.batch})\")\n        # O payload tem de ser PICKLABLE (viaja por Queue): strings + bytes, nada de\n        # objectos de sincronização. O cancel chega por uma fila de job_ids.\n        slot.task_q.put({\"audio\": job.audio, \"session_id\": job.session_id, \"job_id\": job.id})\n        log(jtag, \"entregue ao worker\")\n        while True:\n            try:\n                msg = slot.status_q.get(timeout=WORKER_STALL_SECS)\n            except pyqueue.Empty:\n                log(jtag, f\"worker (gpu {slot.gpu}) sem sinais há {WORKER_STALL_SECS:.0f}s — provável CUDA encravado. A matar só este slot.\")\n                pool.kill(slot)"
+      },
+      {
+       "oldText": "                manager.send_to_session(job.session_id, {\n                    \"type\": \"ERROR\", \"jobId\": job.id,\n                    \"msg\": \"O processamento deixou de responder e foi reiniciado. Tente novamente.\"\n                }), loop)\n            return\n        sid = msg.pop(\"session_id\", job.session_id)\n        msg[\"jobId\"] = job.id",
+       "newText": "                asyncio.run_coroutine_threadsafe(\n                    manager.send_to_session(job.session_id, {\n                        \"type\": \"ERROR\", \"jobId\": job.id,\n                        \"msg\": \"O processamento deixou de responder e foi reiniciado. Tente novamente.\"\n                    }), loop)\n                return\n            sid = msg.pop(\"session_id\", None) or job.session_id\n            msg[\"jobId\"] = job.id"
+      },
+      {
+       "oldText": "        # espelhar no docker logs tudo o que o cliente vê (STATUS/HEARTBEAT/terminal)\n        mtype = msg.get(\"type\")\n        if mtype == \"STATUS\":\n            log(jtag, msg.get(\"msg\", \"\"))\n        elif mtype == \"HEARTBEAT\":\n            log(jtag, f\"heartbeat: {msg.get('minutes')} min de trabalho contínuo\")\n        elif mtype in (\"ERROR\", \"CANCELLED\"):\n            log(jtag, f\"{mtype}: {msg.get('msg', '')}\")\n        asyncio.run_coroutine_threadsafe(manager.send_to_session(sid, msg), loop)\n        if mtype in (\"TRANSCRIPTION_COMPLETE\", \"ERROR\", \"CANCELLED\"):\n            return",
+       "newText": "            # espelhar no docker logs tudo o que o cliente vê (STATUS/HEARTBEAT/terminal)\n            mtype = msg.get(\"type\")\n            if mtype == \"STATUS\":\n                log(jtag, msg.get(\"msg\", \"\"))\n            elif mtype == \"HEARTBEAT\":\n                log(jtag, f\"heartbeat: {msg.get('minutes')} min de trabalho contínuo\")\n            elif mtype in (\"ERROR\", \"CANCELLED\"):\n                log(jtag, f\"{mtype}: {msg.get('msg', '')}\")\n            asyncio.run_coroutine_threadsafe(manager.send_to_session(sid, msg), loop)\n            if mtype in (\"TRANSCRIPTION_COMPLETE\", \"ERROR\", \"CANCELLED\"):\n                return\n    finally:\n        pool.release(slot)  # idempotente — kill() já libertou se houve encravamento"
+      },
+      {
+       "oldText": "    t_enqueue = time.monotonic()\n    _pending_jobs += 1\n    try:\n        async with pipeline_lock:\n            wait = time.monotonic() - t_enqueue",
+       "newText": "    t_enqueue = time.monotonic()\n    _pending_jobs += 1\n    try:\n        async with pool.semaphore:  # um job em curso por slot/GPU\n            wait = time.monotonic() - t_enqueue"
+      },
+      {
+       "oldText": "    if pool.proc is None:\n        log(\"[API]\", \"/api/unload: worker já descarregado, nada a fazer\")",
+       "newText": "    if pool.live_workers() == 0:\n        log(\"[API]\", \"/api/unload: workers já descarregados, nada a fazer\")"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016104702,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_a4e9d088708440c0ac46f775",
+    "name": "bash",
+    "arguments": {
+     "command": "cd app && grep -n \"pool.ensure()\\|pipeline_lock\\|num_workers\\|GPU_IDS\\|batch_size = \" server.py | head; git status 2>/dev/null | head -3"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016114717,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_1bc458b4f42d4a85b4e5a37d",
+    "name": "read",
+    "arguments": {
+     "path": "app/server.py",
+     "offset": 15,
+     "limit": 25
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016127819,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_0c3e4750fa424b81a9369ea5",
+    "name": "edit",
+    "arguments": {
+     "path": "app/server.py",
+     "edits": [
+      {
+       "oldText": "batch_size = 4",
+       "newText": "# batch_size: maior = mais VRAM e mais rápido, até saturar o GPU.\n# BATCH_SIZE aplica-se a todos os GPUs; BATCH_SIZES (lista separada por vírgulas,\n# um valor por GPU, ex: \"48,16\") ajusta por placa conforme a VRAM de cada uma.\nbatch_size = int(os.getenv(\"BATCH_SIZE\", \"16\"))"
+      },
+      {
+       "oldText": "hf_token = os.getenv(\"HF_TOKEN\")",
+       "newText": "hf_token = os.getenv(\"HF_TOKEN\")\n\n# --- MULTI-GPU / DETEÇÃO AUTOMÁTICA ---\n# NUM_WORKERS slots = 1 processo worker por GPU. Jobs diferentes correm em\n# paralelo, um por GPU. O WhisperX NÃO distribui UM job por vários GPUs — o\n# ganho é throughput (jobs simultâneos), não latência de um único ficheiro.\ndef detect_gpus() -> list:\n    \"\"\"Deteta os GPUs disponíveis SEM importar torch no processo pai (a promessa\n    do design pai-leve, verificada pelo smoke test). Dentro do container só se\n    veem os GPUs expostos pelo docker-compose — a deteção adapta-se sozinha.\"\"\"\n    try:\n        p = subprocess.run([\"nvidia-smi\", \"--query-gpu=index\", \"--format=csv,noheader\"],\n                           capture_output=True, text=True, timeout=15)\n        if p.returncode == 0:\n            ids = [int(ln.strip()) for ln in p.stdout.splitlines() if ln.strip()]\n            if ids:\n                return ids\n    except Exception:\n        pass\n    return [0]  # fallback conservador: só o GPU 0 (comportamento antigo)\n\n# GPU_IDS / NUM_WORKERS sobrepõem-se à deteção; por omissão: 1 worker por GPU detetado\ngpu_ids = [int(x) for x in os.getenv(\"GPU_IDS\", \"\").replace(\" \", \"\").split(\",\") if x != \"\"]\nif not gpu_ids:\n    gpu_ids = detect_gpus()\nnum_workers = int(os.getenv(\"NUM_WORKERS\", str(len(gpu_ids))))\n_batch_sizes_env = os.getenv(\"BATCH_SIZES\", \"\")\nbatch_sizes = [int(x) for x in _batch_sizes_env.replace(\" \", \"\").split(\",\") if x != \"\"] or None"
+      },
+      {
+       "oldText": "      3. pode ser KILLED se encravar (WORKER_STALL_SECS sem heartbeat)",
+       "newText": "      3. pode ser KILLED se encravar (WORKER_STALL_SECS sem heartbeat) — só o slot\n         encravado morre; os outros GPUs continuam a servir"
+      },
+      {
+       "oldText": "# Garante que só um pipeline corre de cada vez (evita picos de VRAM com uploads simultâneos)\npipeline_lock = asyncio.Lock()",
+       "newText": "# (A concorrência de jobs vive no semaphore do WorkerPool: um job em curso por slot/GPU.)"
+      },
+      {
+       "oldText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q):",
+       "newText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q, w_batch_size: int):"
+      },
+      {
+       "oldText": "    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=batch_size, language=\"pt\")",
+       "newText": "    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=w_batch_size, language=\"pt\")"
+      },
+      {
+       "oldText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q):",
+       "newText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q, w_batch_size: int):"
+      },
+      {
+       "oldText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q)",
+       "newText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q, w_batch_size)"
+      },
+      {
+       "oldText": "def _worker_main(task_q, status_q, cancel_q):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()})\")",
+       "newText": "def _worker_main(task_q, status_q, cancel_q, gpu_id, w_batch_size):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    # ANTES de qualquer import de torch: este processo passa a ver APENAS o GPU do\n    # seu slot. Por isso o código usa \"cuda\" (índice 0 visível) = GPU físico gpu_id.\n    os.environ[\"CUDA_VISIBLE_DEVICES\"] = str(gpu_id)\n    import torch\n    if not torch.cuda.is_available():\n        # falha rápida e legível em vez de esperar WORKER_STALL_SECS por um timeout\n        log(\"[WORKER]\", f\"sem CUDA no gpu {gpu_id} — a terminar\")\n        status_q.put({\"session_id\": None, \"type\": \"ERROR\",\n                      \"msg\": f\"GPU {gpu_id} indisponível no container (ver GPUs expostos).\"})\n        return\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()}, gpu={gpu_id}, batch={w_batch_size})\")"
+      },
+      {
+       "oldText": "        if job is None:  # shutdown pedido pelo pai\n            return\n        _run_worker_job(job, status_q, models, cancel_q)\n\n# ============================================================================\n# POOL do lado do pai (nunca toca em CUDA)\n# ============================================================================",
+       "newText": "        if job is None:  # shutdown pedido pelo pai\n            return\n        _run_worker_job(job, status_q, models, cancel_q, w_batch_size)\n\n# ============================================================================\n# POOL do lado do pai (nunca toca em CUDA)\n# N slots = N GPUs. Cada slot tem o seu processo worker, as suas filas, o seu\n# cache de modelos e o seu batch_size (a VRAM disponível difere entre placas).\n# ============================================================================"
+      },
+      {
+       "oldText": "class WorkerPool:\n    def __init__(self):\n        self.ctx = mp.get_context(\"spawn\")  # spawn (não fork): seguro com CUDA\n        self.proc = None\n        self.task_q = None\n        self.status_q = None\n        self.cancel_q = None  # fila de job_ids a cancelar (ints picklables — ao contrário de mp.Event)\n\n    def ensure(self):\n        \"\"\"Bloqueante; chamar via asyncio.to_thread.\"\"\"\n        if self.proc is not None and not self.proc.is_alive():\n            self.proc.close()\n            self.proc, self.task_q, self.status_q, self.cancel_q = None, None, None, None\n        if self.proc is None:\n            self.task_q = self.ctx.Queue()\n            self.status_q = self.ctx.Queue()\n            self.cancel_q = self.ctx.Queue()\n            self.proc = self.ctx.Process(target=_worker_main,\n                                         args=(self.task_q, self.status_q, self.cancel_q), daemon=True)\n            self.proc.start()\n            log(\"[POOL]\", f\"worker iniciado (pid={self.proc.pid})\")\n\n    def request_cancel(self, job_id: str) -> bool:\n        \"\"\"Pede cancelamento de um job em curso; o worker verifica ENTRE etapas.\"\"\"\n        if self.cancel_q is None:\n            return False\n        try:\n            self.cancel_q.put(job_id)\n            return True\n        except Exception:\n            return False\n\n    def kill(self):\n        \"\"\"Mata um worker encravado — a única forma real de abortar CUDA pendurado.\"\"\"\n        if self.proc is not None:\n            log(\"[POOL]\", f\"a matar worker pid={self.proc.pid}\")\n            self.proc.terminate()\n            self.proc.join(timeout=5)\n            if self.proc.is_alive():\n                self.proc.kill()\n                self.proc.join()\n            self.proc.close()\n        self.proc, self.task_q, self.status_q, self.cancel_q = None, None, None, None\n\n    def shutdown(self, grace: float = 10.0):\n        \"\"\"Paragem GRACIOSA: envia sentinela None; o worker termina após o job atual.\n        Se encerrar no timeout, recorre a kill.\"\"\"\n        if self.proc is None:\n            return\n        log(\"[POOL]\", f\"a pedir shutdown gracioso do worker pid={self.proc.pid}\")\n        try:\n            self.task_q.put(None)\n        except Exception:\n            pass\n        self.proc.join(timeout=grace)\n        if self.proc.is_alive():\n            self.kill()\n        else:\n            self.proc.close()\n            self.proc, self.task_q, self.status_q, self.cancel_q = None, None, None, None",
+       "newText": "class Slot:\n    \"\"\"Um posto de trabalho: 1 processo worker <-> 1 GPU.\"\"\"\n    def __init__(self, index: int):\n        self.index = index\n        self.gpu = gpu_ids[index] if index < len(gpu_ids) else index\n        self.batch = batch_sizes[index] if batch_sizes and index < len(batch_sizes) else batch_size\n        self.proc = None\n        self.task_q = None\n        self.status_q = None\n        self.cancel_q = None  # fila de job_ids a cancelar (ints picklables — ao contrário de mp.Event)\n        self.busy = False\n\nclass WorkerPool:\n    def __init__(self):\n        self.ctx = mp.get_context(\"spawn\")  # spawn (não fork): seguro com CUDA\n        self.slots = [Slot(i) for i in range(max(1, num_workers))]\n        # sucessor da antiga pipeline_lock: tantos jobs em paralelo quantos os slots\n        self.semaphore = asyncio.Semaphore(len(self.slots))\n        self._cv = threading.Condition()  # protege slot.busy e a escolha de slot\n        log(\"[POOL]\", f\"{len(self.slots)} slot(s) -> GPU(s) {gpu_ids}, batch(es) \"\n                      f\"{[s.batch for s in self.slots]}\")\n\n    def acquire(self) -> \"Slot\":\n        \"\"\"Bloqueante (em thread): devolve o primeiro slot livre.\"\"\"\n        with self._cv:\n            while True:\n                for s in self.slots:\n                    if not s.busy:\n                        s.busy = True\n                        return s\n                self._cv.wait()\n\n    def release(self, slot: \"Slot\"):\n        with self._cv:\n            if slot.busy:\n                slot.busy = False\n                self._cv.notify_all()\n\n    def ensure(self, slot: \"Slot\"):\n        \"\"\"Garante o processo do slot vivo; bloqueante; chamar via thread.\"\"\"\n        if slot.proc is not None and not slot.proc.is_alive():\n            slot.proc.close()\n            slot.proc, slot.task_q, slot.status_q, slot.cancel_q = None, None, None, None\n        if slot.proc is None:\n            slot.task_q = self.ctx.Queue()\n            slot.status_q = self.ctx.Queue()\n            slot.cancel_q = self.ctx.Queue()\n            slot.proc = self.ctx.Process(target=_worker_main,\n                                         args=(slot.task_q, slot.status_q, slot.cancel_q,\n                                               slot.gpu, slot.batch), daemon=True)\n            slot.proc.start()\n            log(f\"[POOL slot{slot.index}]\", f\"worker iniciado (pid={slot.proc.pid}, \"\n                                            f\"gpu={slot.gpu}, batch={slot.batch})\")\n\n    def request_cancel(self, job_id: str) -> bool:\n        \"\"\"Pede cancelamento; faz broadcast às filas de cancelamento dos workers vivos\n        — cada worker só repara no job_id que estiver a executar.\"\"\"\n        sent = False\n        for s in self.slots:\n            if s.cancel_q is None:\n                continue\n            try:\n                s.cancel_q.put(job_id)\n                sent = True\n            except Exception:\n                pass\n        return sent\n\n    def kill(self, slot: \"Slot\"):\n        \"\"\"Mata o worker de UM slot — a única forma real de abortar CUDA pendurado.\n        Os outros GPUs continuam a servir; o slot morto é recriado no próximo job.\"\"\"\n        if slot.proc is not None:\n            log(f\"[POOL slot{slot.index}]\", f\"a matar worker pid={slot.proc.pid}\")\n            slot.proc.terminate()\n            slot.proc.join(timeout=5)\n            if slot.proc.is_alive():\n                slot.proc.kill()\n                slot.proc.join()\n            slot.proc.close()\n        slot.proc, slot.task_q, slot.status_q, slot.cancel_q = None, None, None, None\n        self.release(slot)\n\n    def live_workers(self) -> int:\n        return sum(1 for s in self.slots if s.proc is not None and s.proc.is_alive())\n\n    def shutdown(self, grace: float = 10.0):\n        \"\"\"Paragem GRACIOSA de TODOS os workers: sentinela None em cada fila; cada\n        worker termina após o job atual. Se encravar no timeout, recorre a kill.\"\"\"\n        for s in self.slots:\n            if s.proc is None:\n                continue\n            log(f\"[POOL slot{s.index}]\", f\"a pedir shutdown gracioso do worker pid={s.proc.pid}\")\n            try:\n                s.task_q.put(None)\n            except Exception:\n                pass\n        for s in self.slots:\n            if s.proc is None:\n                continue\n            s.proc.join(timeout=grace)\n            if s.proc.is_alive():\n                self.kill(s)\n            else:\n                s.proc.close()\n                s.proc, s.task_q, s.status_q, s.cancel_q = None, None, None, None"
+      },
+      {
+       "oldText": "    jtag = f\"[JOB {job.id}]\"\n    pool.ensure()\n    if job.cancelled:  # cancelado entre o check na lock e o put\n        log(jtag, \"deslistado antes da entrega ao worker\")\n        asyncio.run_coroutine_threadsafe(\n            manager.send_to_session(job.session_id, {\n                \"type\": \"CANCELLED\", \"jobId\": job.id,\n                \"msg\": \"Job cancelado antes de começar.\"}), loop)\n        return\n    # O payload tem de ser PICKLABLE (viaja por Queue): strings + bytes, nada de\n    # objectos de sincronização. O cancel vai pela pool.cancel_q como job_id.\n    pool.task_q.put({\"audio\": job.audio, \"session_id\": job.session_id, \"job_id\": job.id})\n    log(jtag, \"entregue ao worker\")\n    while True:\n        try:\n            msg = pool.status_q.get(timeout=WORKER_STALL_SECS)\n        except pyqueue.Empty:\n            log(jtag, f\"worker sem sinais há {WORKER_STALL_SECS:.0f}s — provável CUDA encravado. A matar.\")\n            pool.kill()\n            asyncio.run_coroutine_threadsafe(\n                manager.send_to_session(job.session_id, {\n                    \"type\": \"ERROR\", \"jobId\": job.id,\n                    \"msg\": \"O processamento deixou de responder e foi reiniciado. Tente novamente.\"\n                }), loop)\n            return\n        sid = msg.pop(\"session_id\", job.session_id)\n        msg[\"jobId\"] = job.id\n        # espelhar no docker logs tudo o que o cliente vê (STATUS/HEARTBEAT/terminal)\n        mtype = msg.get(\"type\")\n        if mtype == \"STATUS\":\n            log(jtag, msg.get(\"msg\", \"\"))\n        elif mtype == \"HEARTBEAT\":\n            log(jtag, f\"heartbeat: {msg.get('minutes')} min de trabalho contínuo\")\n        elif mtype in (\"ERROR\", \"CANCELLED\"):\n            log(jtag, f\"{mtype}: {msg.get('msg', '')}\")\n        asyncio.run_coroutine_threadsafe(manager.send_to_session(sid, msg), loop)\n        if mtype in (\"TRANSCRIPTION_COMPLETE\", \"ERROR\", \"CANCELLED\"):\n            return",
+       "newText": "    jtag = f\"[JOB {job.id}]\"\n    slot = pool.acquire()  # bloqueia até haver GPU livre (o semaphore já limitou à entrada)\n    try:\n        pool.ensure(slot)\n        if job.cancelled:  # cancelado entre o check na lock e o put\n            log(jtag, \"deslistado antes da entrega ao worker\")\n            asyncio.run_coroutine_threadsafe(\n                manager.send_to_session(job.session_id, {\n                    \"type\": \"CANCELLED\", \"jobId\": job.id,\n                    \"msg\": \"Job cancelado antes de começar.\"}), loop)\n            return\n        log(jtag, f\"slot {slot.index} -> gpu {slot.gpu} (batch {slot.batch})\")\n        # O payload tem de ser PICKLABLE (viaja por Queue): strings + bytes, nada de\n        # objectos de sincronização. O cancel chega por uma fila de job_ids.\n        slot.task_q.put({\"audio\": job.audio, \"session_id\": job.session_id, \"job_id\": job.id})\n        log(jtag, \"entregue ao worker\")\n        while True:\n            try:\n                msg = slot.status_q.get(timeout=WORKER_STALL_SECS)\n            except pyqueue.Empty:\n                log(jtag, f\"worker (gpu {slot.gpu}) sem sinais há {WORKER_STALL_SECS:.0f}s — provável CUDA encravado. A matar só este slot.\")\n                pool.kill(slot)\n                asyncio.run_coroutine_threadsafe(\n                    manager.send_to_session(job.session_id, {\n                        \"type\": \"ERROR\", \"jobId\": job.id,\n                        \"msg\": \"O processamento deixou de responder e foi reiniciado. Tente novamente.\"\n                    }), loop)\n                return\n            sid = msg.pop(\"session_id\", None) or job.session_id\n            msg[\"jobId\"] = job.id\n            # espelhar no docker logs tudo o que o cliente vê (STATUS/HEARTBEAT/terminal)\n            mtype = msg.get(\"type\")\n            if mtype == \"STATUS\":\n                log(jtag, msg.get(\"msg\", \"\"))\n            elif mtype == \"HEARTBEAT\":\n                log(jtag, f\"heartbeat: {msg.get('minutes')} min de trabalho contínuo\")\n            elif mtype in (\"ERROR\", \"CANCELLED\"):\n                log(jtag, f\"{mtype}: {msg.get('msg', '')}\")\n            asyncio.run_coroutine_threadsafe(manager.send_to_session(sid, msg), loop)\n            if mtype in (\"TRANSCRIPTION_COMPLETE\", \"ERROR\", \"CANCELLED\"):\n                return\n    finally:\n        pool.release(slot)  # idempotente — kill() já libertou o slot se encravou"
+      },
+      {
+       "oldText": "    try:\n        async with pipeline_lock:",
+       "newText": "    try:\n        async with pool.semaphore:  # um job em curso por slot/GPU"
+      },
+      {
+       "oldText": "    if pool.proc is None:\n        log(\"[API]\", \"/api/unload: worker já descarregado, nada a fazer\")",
+       "newText": "    if pool.live_workers() == 0:\n        log(\"[API]\", \"/api/unload: workers já descarregados, nada a fazer\")"
+      },
+      {
+       "oldText": "        # Registar o job (fila implícita: a pipeline_lock serializa; a ordem de",
+       "newText": "        # Registar o job (fila implícita: o semaphore limita; a ordem de"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016266605,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_4c776bdfc1854a73995aaf05",
+    "name": "bash",
+    "arguments": {
+     "command": "cd app && sed -n '22,32p' server.py | cat -A | head -12"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016269574,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_cc1fe3b2c56f41278c4a2ad9",
+    "name": "edit",
+    "arguments": {
+     "edits": [
+      {
+       "newText": "# batch_size: maior = mais VRAM e mais rápido, até saturar o GPU.\n# BATCH_SIZE aplica-se a todos os GPUs; BATCH_SIZES (lista separada por vírgulas,\n# um valor por GPU, ex: \"48,16\") ajusta por placa conforme a VRAM de cada uma.\nbatch_size = int(os.getenv(\"BATCH_SIZE\", \"16\"))",
+       "oldText": "batch_size = 4"
+      },
+      {
+       "newText": "hf_token = os.getenv(\"HF_TOKEN\")\n\n# --- MULTI-GPU / DETEÇÃO AUTOMÁTICA ---\n# NUM_WORKERS slots = 1 processo worker por GPU. Jobs diferentes correm em\n# paralelo, um por GPU. O WhisperX NÃO distribui UM job por vários GPUs — o\n# ganho é throughput (jobs simultâneos), não latência de um único ficheiro.\ndef detect_gpus() -> list:\n    \"\"\"Deteta os GPUs disponíveis SEM importar torch no processo pai (a promessa\n    do design pai-leve, verificada pelo smoke test). Dentro do container só se\n    veem os GPUs expostos pelo docker-compose — a deteção adapta-se sozinha.\"\"\"\n    try:\n        p = subprocess.run([\"nvidia-smi\", \"--query-gpu=index\", \"--format=csv,noheader\"],\n                           capture_output=True, text=True, timeout=15)\n        if p.returncode == 0:\n            ids = [int(ln.strip()) for ln in p.stdout.splitlines() if ln.strip()]\n            if ids:\n                return ids\n    except Exception:\n        pass\n    return [0]  # fallback conservador: só o GPU 0 (comportamento antigo)\n\n# GPU_IDS / NUM_WORKERS sobrepõem-se à deteção; por omissão: 1 worker por GPU detetado\ngpu_ids = [int(x) for x in os.getenv(\"GPU_IDS\", \"\").replace(\" \", \"\").split(\",\") if x != \"\"]\nif not gpu_ids:\n    gpu_ids = detect_gpus()\nnum_workers = int(os.getenv(\"NUM_WORKERS\", str(len(gpu_ids))))\n_batch_sizes_env = os.getenv(\"BATCH_SIZES\", \"\")\nbatch_sizes = [int(x) for x in _batch_sizes_env.replace(\" \", \"\").split(\",\") if x != \"\"] or None",
+       "oldText": "hf_token = os.getenv(\"HF_TOKEN\")"
+      },
+      {
+       "newText": "#   3. pode ser KILLED se encravar (WORKER_STALL_SECS sem heartbeat) — só o slot\n#      encravado morre; os outros GPUs continuam a servir",
+       "oldText": "#   3. pode ser KILLED se encravar (WORKER_STALL_SECS sem heartbeat)"
+      },
+      {
+       "newText": "# (A concorrência de jobs vive no semaphore do WorkerPool: um job em curso por slot/GPU.)",
+       "oldText": "# Garante que só um pipeline corre de cada vez (evita picos de VRAM com uploads simultâneos)\npipeline_lock = asyncio.Lock()"
+      },
+      {
+       "newText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q, w_batch_size: int):",
+       "oldText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q):"
+      },
+      {
+       "newText": "    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=w_batch_size, language=\"pt\")",
+       "oldText": "    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=batch_size, language=\"pt\")"
+      },
+      {
+       "newText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q, w_batch_size: int):",
+       "oldText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q):"
+      },
+      {
+       "newText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q, w_batch_size)",
+       "oldText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q)"
+      },
+      {
+       "newText": "def _worker_main(task_q, status_q, cancel_q, gpu_id, w_batch_size):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    # ANTES de qualquer import de torch: este processo passa a ver APENAS o GPU do\n    # seu slot. Por isso o código usa \"cuda\" (índice 0 visível) = GPU físico gpu_id.\n    os.environ[\"CUDA_VISIBLE_DEVICES\"] = str(gpu_id)\n    import torch\n    if not torch.cuda.is_available():\n        # falha rápida e legível em vez de esperar WORKER_STALL_SECS por um timeout\n        log(\"[WORKER]\", f\"sem CUDA no gpu {gpu_id} — a terminar\")\n        status_q.put({\"session_id\": None, \"type\": \"ERROR\",\n                      \"msg\": f\"GPU {gpu_id} indisponível no container (ver GPUs expostos).\"})\n        return\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()}, gpu={gpu_id}, batch={w_batch_size})\")",
+       "oldText": "def _worker_main(task_q, status_q, cancel_q):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()})\")"
+      },
+      {
+       "newText": "        if job is None:  # shutdown pedido pelo pai\n            return\n        _run_worker_job(job, status_q, models, cancel_q, w_batch_size)\n\n# ============================================================================\n# POOL do lado do pai (nunca toca em CUDA)\n# N slots = N GPUs. Cada slot tem o seu processo worker, as suas filas, o seu\n# cache de modelos e o seu batch_size (a VRAM disponível difere entre placas).\n# ============================================================================",
+       "oldText": "        if job is None:  # shutdown pedido pelo pai\n            return\n        _run_worker_job(job, status_q, models, cancel_q)\n\n# ============================================================================\n# POOL do lado do pai (nunca toca em CUDA)\n# ============================================================================"
+      },
+      {
+       "newText": "class Slot:\n    \"\"\"Um posto de trabalho: 1 processo worker <-> 1 GPU.\"\"\"\n    def __init__(self, index: int):\n        self.index = index\n        self.gpu = gpu_ids[index] if index < len(gpu_ids) else index\n        self.batch = batch_sizes[index] if batch_sizes and index < len(batch_sizes) else batch_size\n        self.proc = None\n        self.task_q = None\n        self.status_q = None\n        self.cancel_q = None  # fila de job_ids a cancelar (ints picklables — ao contrário de mp.Event)\n        self.busy = False\n\nclass WorkerPool:\n    def __init__(self):\n        self.ctx = mp.get_context(\"spawn\")  # spawn (não fork): seguro com CUDA\n        self.slots = [Slot(i) for i in range(max(1, num_workers))]\n        # sucessor da antiga pipeline_lock: tantos jobs em paralelo quantos os slots\n        self.semaphore = asyncio.Semaphore(len(self.slots))\n        self._cv = threading.Condition()  # protege slot.busy e a escolha de slot\n        log(\"[POOL]\", f\"{len(self.slots)} slot(s) -> GPU(s) {gpu_ids}, batch(es) \"\n                      f\"{[s.batch for s in self.slots]}\")\n\n    def acquire(self) -> \"Slot\":\n        \"\"\"Bloqueante (em thread): devolve o primeiro slot livre.\"\"\"\n        with self._cv:\n            while True:\n                for s in self.slots:\n                    if not s.busy:\n                        s.busy = True\n                        return s\n                self._cv.wait()\n\n    def release(self, slot: \"Slot\"):\n        with self._cv:\n            if slot.busy:\n                slot.busy = False\n                self._cv.notify_all()\n\n    def ensure(self, slot: \"Slot\"):\n        \"\"\"Garante o processo do slot vivo; bloqueante; chamar via thread.\"\"\"\n        if slot.proc is not None and not slot.proc.is_alive():\n            slot.proc.close()\n            slot.proc, slot.task_q, slot.status_q, slot.cancel_q = None, None, None, None\n        if slot.proc is None:\n            slot.task_q = self.ctx.Queue()\n            slot.status_q = self.ctx.Queue()\n            slot.cancel_q = self.ctx.Queue()\n            slot.proc = self.ctx.Process(target=_worker_main,\n                                         args=(slot.task_q, slot.status_q, slot.cancel_q,\n                                               slot.gpu, slot.batch), daemon=True)\n            slot.proc.start()\n            log(f\"[POOL slot{slot.index}]\", f\"worker iniciado (pid={slot.proc.pid}, \"\n                                            f\"gpu={slot.gpu}, batch={slot.batch})\")\n\n    def request_cancel(self, job_id: str) -> bool:\n        \"\"\"Pede cancelamento; faz broadcast às filas de cancelamento dos workers vivos\n        — cada worker só repara no job_id que estiver a executar.\"\"\"\n        sent = False\n        for s in self.slots:\n            if s.cancel_q is None:\n                continue\n            try:\n                s.cancel_q.put(job_id)\n                sent = True\n            except Exception:\n                pass\n        return sent\n\n    def kill(self, slot: \"Slot\"):\n        \"\"\"Mata o worker de UM slot — a única forma real de abortar CUDA pendurado.\n        Os outros GPUs continuam a servir; o slot morto é recriado no próximo job.\"\"\"\n        if slot.proc is not None:\n            log(f\"[POOL slot{slot.index}]\", f\"a matar worker pid={slot.proc.pid}\")\n            slot.proc.terminate()\n            slot.proc.join(timeout=5)\n            if slot.proc.is_alive():\n                slot.proc.kill()\n                slot.proc.join()\n            slot.proc.close()\n        slot.proc, slot.task_q, slot.status_q, slot.cancel_q = None, None, None, None\n        self.release(slot)\n\n    def live_workers(self) -> int:\n        return sum(1 for s in self.slots if s.proc is not None and s.proc.is_alive())\n\n    def shutdown(self, grace: float = 10.0):\n        \"\"\"Paragem GRACIOSA de TODOS os workers: sentinela None em cada fila; cada\n        worker termina após o job atual. Se encravar no timeout, recorre a kill.\"\"\"\n        for s in self.slots:\n            if s.proc is None:\n                continue\n            log(f\"[POOL slot{s.index}]\", f\"a pedir shutdown gracioso do worker pid={s.proc.pid}\")\n            try:\n                s.task_q.put(None)\n            except Exception:\n                pass\n        for s in self.slots:\n            if s.proc is None:\n                continue\n            s.proc.join(timeout=grace)\n            if s.proc.is_alive():\n                self.kill(s)\n            else:\n                s.proc.close()\n                s.proc, s.task_q, s.status_q, s.cancel_q = None, None, None, None",
+       "oldText": "class WorkerPool:\n    def __init__(self):\n        self.ctx = mp.get_context(\"spawn\")  # spawn (não fork): seguro com CUDA\n        self.proc = None\n        self.task_q = None\n        self.status_q = None\n        self.cancel_q = None  # fila de job_ids a cancelar (ints picklables — ao contrário de mp.Event)\n\n    def ensure(self):\n        \"\"\"Bloqueante; chamar via asyncio.to_thread.\"\"\"\n        if self.proc is not None and not self.proc.is_alive():\n            self.proc.close()\n            self.proc, self.task_q, self.status_q, self.cancel_q = None, None, None, None\n        if self.proc is None:\n            self.task_q = self.ctx.Queue()\n            self.status_q = self.ctx.Queue()\n            self.cancel_q = self.ctx.Queue()\n            self.proc = self.ctx.Process(target=_worker_main,\n                                         args=(self.task_q, self.status_q, self.cancel_q), daemon=True)\n            self.proc.start()\n            log(\"[POOL]\", f\"worker iniciado (pid={self.proc.pid})\")\n\n    def request_cancel(self, job_id: str) -> bool:\n        \"\"\"Pede cancelamento de um job em curso; o worker verifica ENTRE etapas.\"\"\"\n        if self.cancel_q is None:\n            return False\n        try:\n            self.cancel_q.put(job_id)\n            return True\n        except Exception:\n            return False\n\n    def kill(self):\n        \"\"\"Mata um worker encravado — a única forma real de abortar CUDA pendurado.\"\"\"\n        if self.proc is not None:\n            log(\"[POOL]\", f\"a matar worker pid={self.proc.pid}\")\n            self.proc.terminate()\n            self.proc.join(timeout=5)\n            if self.proc.is_alive():\n                self.proc.kill()\n                self.proc.join()\n            self.proc.close()\n        self.proc, self.task_q, self.status_q, self.cancel_q = None, None, None, None\n\n    def shutdown(self, grace: float = 10.0):\n        \"\"\"Paragem GRACIOSA: envia sentinela None; o worker termina após o job atual.\n        Se encerrar no timeout, recorre a kill.\"\"\"\n        if self.proc is None:\n            return\n        log(\"[POOL]\", f\"a pedir shutdown gracioso do worker pid={self.proc.pid}\")\n        try:\n            self.task_q.put(None)\n        except Exception:\n            pass\n        self.proc.join(timeout=grace)\n        if self.proc.is_alive():\n            self.kill()\n        else:\n            self.proc.close()\n            self.proc, self.task_q, self.status_q, self.cancel_q = None, None, None, None"
+      },
+      {
+       "newText": "    jtag = f\"[JOB {job.id}]\"\n    slot = pool.acquire()  # bloqueia até haver GPU livre (o semaphore já limitou à entrada)\n    try:\n        pool.ensure(slot)\n        if job.cancelled:  # cancelado entre o check na lock e o put\n            log(jtag, \"deslistado antes da entrega ao worker\")\n            asyncio.run_coroutine_threadsafe(\n                manager.send_to_session(job.session_id, {\n                    \"type\": \"CANCELLED\", \"jobId\": job.id,\n                    \"msg\": \"Job cancelado antes de começar.\"}), loop)\n            return\n        log(jtag, f\"slot {slot.index} -> gpu {slot.gpu} (batch {slot.batch})\")\n        # O payload tem de ser PICKLABLE (viaja por Queue): strings + bytes, nada de\n        # objectos de sincronização. O cancel chega por uma fila de job_ids.\n        slot.task_q.put({\"audio\": job.audio, \"session_id\": job.session_id, \"job_id\": job.id})\n        log(jtag, \"entregue ao worker\")\n        while True:\n            try:\n                msg = slot.status_q.get(timeout=WORKER_STALL_SECS)\n            except pyqueue.Empty:\n                log(jtag, f\"worker (gpu {slot.gpu}) sem sinais há {WORKER_STALL_SECS:.0f}s — provável CUDA encravado. A matar só este slot.\")\n                pool.kill(slot)\n                asyncio.run_coroutine_threadsafe(\n                    manager.send_to_session(job.session_id, {\n                        \"type\": \"ERROR\", \"jobId\": job.id,\n                        \"msg\": \"O processamento deixou de responder e foi reiniciado. Tente novamente.\"\n                    }), loop)\n                return\n            sid = msg.pop(\"session_id\", None) or job.session_id\n            msg[\"jobId\"] = job.id\n            # espelhar no docker logs tudo o que o cliente vê (STATUS/HEARTBEAT/terminal)\n            mtype = msg.get(\"type\")\n            if mtype == \"STATUS\":\n                log(jtag, msg.get(\"msg\", \"\"))\n            elif mtype == \"HEARTBEAT\":\n                log(jtag, f\"heartbeat: {msg.get('minutes')} min de trabalho contínuo\")\n            elif mtype in (\"ERROR\", \"CANCELLED\"):\n                log(jtag, f\"{mtype}: {msg.get('msg', '')}\")\n            asyncio.run_coroutine_threadsafe(manager.send_to_session(sid, msg), loop)\n            if mtype in (\"TRANSCRIPTION_COMPLETE\", \"ERROR\", \"CANCELLED\"):\n                return\n    finally:\n        pool.release(slot)  # idempotente — kill() já libertou o slot se encravou",
+       "oldText": "    jtag = f\"[JOB {job.id}]\"\n    pool.ensure()\n    if job.cancelled:  # cancelado entre o check na lock e o put\n        log(jtag, \"deslistado antes da entrega ao worker\")\n        asyncio.run_coroutine_threadsafe(\n            manager.send_to_session(job.session_id, {\n                \"type\": \"CANCELLED\", \"jobId\": job.id,\n                \"msg\": \"Job cancelado antes de começar.\"}), loop)\n        return\n    # O payload tem de ser PICKLABLE (viaja por Queue): strings + bytes, nada de\n    # objectos de sincronização. O cancel vai pela pool.cancel_q como job_id.\n    pool.task_q.put({\"audio\": job.audio, \"session_id\": job.session_id, \"job_id\": job.id})\n    log(jtag, \"entregue ao worker\")\n    while True:\n        try:\n            msg = pool.status_q.get(timeout=WORKER_STALL_SECS)\n        except pyqueue.Empty:\n            log(jtag, f\"worker sem sinais há {WORKER_STALL_SECS:.0f}s — provável CUDA encravado. A matar.\")\n            pool.kill()\n            asyncio.run_coroutine_threadsafe(\n                manager.send_to_session(job.session_id, {\n                    \"type\": \"ERROR\", \"jobId\": job.id,\n                    \"msg\": \"O processamento deixou de responder e foi reiniciado. Tente novamente.\"\n                }), loop)\n            return\n        sid = msg.pop(\"session_id\", job.session_id)\n        msg[\"jobId\"] = job.id\n        # espelhar no docker logs tudo o que o cliente vê (STATUS/HEARTBEAT/terminal)\n        mtype = msg.get(\"type\")\n        if mtype == \"STATUS\":\n            log(jtag, msg.get(\"msg\", \"\"))\n        elif mtype == \"HEARTBEAT\":\n            log(jtag, f\"heartbeat: {msg.get('minutes')} min de trabalho contínuo\")\n        elif mtype in (\"ERROR\", \"CANCELLED\"):\n            log(jtag, f\"{mtype}: {msg.get('msg', '')}\")\n        asyncio.run_coroutine_threadsafe(manager.send_to_session(sid, msg), loop)\n        if mtype in (\"TRANSCRIPTION_COMPLETE\", \"ERROR\", \"CANCELLED\"):\n            return"
+      },
+      {
+       "newText": "    try:\n        async with pool.semaphore:  # um job em curso por slot/GPU",
+       "oldText": "    try:\n        async with pipeline_lock:"
+      },
+      {
+       "newText": "    if pool.live_workers() == 0:\n        log(\"[API]\", \"/api/unload: workers já descarregados, nada a fazer\")",
+       "oldText": "    if pool.proc is None:\n        log(\"[API]\", \"/api/unload: worker já descarregado, nada a fazer\")"
+      },
+      {
+       "newText": "        # Registar o job (fila implícita: o semaphore limita; a ordem de",
+       "oldText": "        # Registar o job (fila implícita: a pipeline_lock serializa; a ordem de"
+      }
+     ],
+     "path": "app/server.py"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016341046,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_c46fea41e1624050b4b87ed3",
+    "name": "edit",
+    "arguments": {
+     "edits": [
+      {
+       "newText": "    real_runner = server._run_job_blocking\n    server._run_job_blocking = fake_runner\n    # testar o comportamento FIFO de 1 GPU apenas (o semaphore limita a concorrência;\n    # o número real de slots é detetado via nvidia-smi no arranque)\n    server.pool.semaphore = asyncio.Semaphore(1)\n    try:",
+       "oldText": "    real_runner = server._run_job_blocking\n    server._run_job_blocking = fake_runner\n    try:"
+      },
+      {
+       "newText": "    import pickle\n    s0 = server.pool.slots[0]\n    real_ensure = server.pool.ensure\n    real_task, real_status = s0.task_q, s0.status_q\n    server.pool.ensure = lambda slot: None\n    task_q, status_q = pyqueue.Queue(), pyqueue.Queue()\n    s0.task_q, s0.status_q = task_q, status_q",
+       "oldText": "    import pickle\n    real_ensure = server.pool.ensure\n    real_task, real_status = server.pool.task_q, server.pool.status_q\n    server.pool.ensure = lambda: None\n    task_q, status_q = pyqueue.Queue(), pyqueue.Queue()\n    server.pool.task_q, server.pool.status_q = task_q, status_q"
+      },
+      {
+       "newText": "    finally:\n        server.pool.ensure = real_ensure\n        s0.task_q, s0.status_q = real_task, real_status",
+       "oldText": "    finally:\n        server.pool.ensure = real_ensure\n        server.pool.task_q, server.pool.status_q = real_task, real_status"
+      },
+      {
+       "newText": "        server._worker_pipeline = lambda job, q, sid, models, cq, bs: (time.sleep(0.12), q.put({'session_id': sid, 'type': 'STATUS', 'msg': 'fim'}))\n        q = pyqueue.Queue()\n        server._run_worker_job({'session_id': 's', 'job_id': 'jb', 'audio': b''}, q, {}, fake_cancel, 16)",
+       "oldText": "        server._worker_pipeline = lambda job, q, sid, models, cq: (time.sleep(0.12), q.put({'session_id': sid, 'type': 'STATUS', 'msg': 'fim'}))\n        q = pyqueue.Queue()\n        server._run_worker_job({'session_id': 's', 'job_id': 'jb', 'audio': b''}, q, {}, fake_cancel)"
+      },
+      {
+       "newText": "        def boom(job, q2, sid, models, cq, bs): raise RuntimeError('detalhe-interno-secreto')\n        server._worker_pipeline = boom\n        q = pyqueue.Queue()\n        server._run_worker_job({'session_id': 's', 'job_id': 'jb', 'audio': b''}, q, {}, pyqueue.Queue(), 16)",
+       "oldText": "        def boom(job, q2, sid, models, cq): raise RuntimeError('detalhe-interno-secreto')\n        server._worker_pipeline = boom\n        q = pyqueue.Queue()\n        server._run_worker_job({'session_id': 's', 'job_id': 'jb', 'audio': b''}, q, {}, pyqueue.Queue())"
+      }
+     ],
+     "path": "tests/server_smoke.py"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016355380,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_e2ba6abe07ce4d1eba37e597",
+    "name": "edit",
+    "arguments": {
+     "edits": [
+      {
+       "newText": "      # Mensagem de vida durante etapas longas (segundos):\n      # - HEARTBEAT_SECS=60\n      # Multi-GPU: por omissão o servidor deteta os GPUs visíveis no container\n      # (nvidia-smi) e cria 1 worker por GPU. Estes variáveis sobrepõem-se:\n      # - NUM_WORKERS=2\n      # - GPU_IDS=0,1\n      # batch_size: maior = mais VRAM + mais rápido (até saturar). BATCH_SIZE vale\n      # para todos; BATCH_SIZES ajusta por GPU (ex: 16GB vs 12GB -> \"48,16\"):\n      # - BATCH_SIZE=16\n      # - BATCH_SIZES=48,16",
+       "oldText": "      # Mensagem de vida durante etapas longas (segundos):\n      # - HEARTBEAT_SECS=60"
+      },
+      {
+       "newText": "            - driver: nvidia\n              count: 2            # expõe os dois GPUs; o servidor deteta-os e usa um worker por GPU\n              capabilities: [gpu]",
+       "oldText": "            - driver: nvidia\n              count: 1\n              capabilities: [gpu]"
+      }
+     ],
+     "path": "docker-compose.yml"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016366088,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_67a7e92cff6f414aa66028cd",
+    "name": "bash",
+    "arguments": {
+     "command": "cd app && python3 -m py_compile server.py && echo SYNTAX-OK; grep -n \"pipeline_lock\\|pool\\.proc\\|pool\\.task_q\\|pool\\.status_q\\|pool\\.cancel_q\\|pool\\.ensure()\\|pool\\.kill()\" server.py || echo \"no stale refs\""
+    }
+   },
+   {
+    "type": "toolCall",
+    "id": "call_26d1b7b99fe94fcfaec6b8f7",
+    "name": "bash",
+    "arguments": {
+     "command": "ls tests/venv/bin/python 2>/dev/null && tests/venv/bin/python -c \"import fastapi, numpy; print('deps ok')\""
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016370009,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_f426d8c843b944e09dc7f233",
+    "name": "bash",
+    "arguments": {
+     "command": "docker images | grep -i transcription | head -3"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016373355,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_42a9090dd2e742b88b637980",
+    "name": "bash",
+    "arguments": {
+     "command": "docker run --rm -v \"$PWD/app:/app:ro\" -v \"$PWD/tests:/tests:ro\" transcription-transcribe-server:latest python3 /tests/server_smoke.py 2>&1 | tail -40",
+     "timeout": 180
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793016378341,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_f7e2ef891aa6452f8feb176c",
+    "name": "bash",
+    "arguments": {
+     "command": "docker run --rm --gpus all -v \"$PWD/app:/app:ro\" transcription-transcribe-server:latest python3 -c \"\nimport sys; sys.path.insert(0,'/app')\nimport server\nprint('gpu_ids detectados:', server.gpu_ids)\nprint('num_workers:', server.num_workers)\nprint('slots:', [(s.index, s.gpu, s.batch) for s in server.pool.slots])\n\"",
+     "timeout": 120
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017374742,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_d054ce5caf9a4ffaadca1070",
+    "name": "read",
+    "arguments": {
+     "path": "app/server.py",
+     "offset": 130,
+     "limit": 135
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017460640,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_64c5eecf4e4e4ef8babe9a4d",
+    "name": "read",
+    "arguments": {
+     "path": "app/server.py",
+     "offset": 265,
+     "limit": 120
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017519448,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_56d01c0819804d1aa9280c36",
+    "name": "edit",
+    "arguments": {
+     "edits": [
+      {
+       "newText": "device = \"cuda\"   # legado; os workers usam strings explícitas \"cuda:N\" (a diarização pode correr noutro GPU)",
+       "oldText": "device = \"cuda\"   # cada worker tem CUDA_VISIBLE_DEVICES do SEU GPU -> \"cuda\" = GPU físico do slot"
+      },
+      {
+       "newText": "# --- MULTI-GPU / DETEÇÃO AUTOMÁTICA ---\n# NUM_WORKERS slots = 1 processo worker por GPU. Jobs diferentes correm em\n# paralelo, um por GPU. Dentro de UM job, a diarização (independente da\n# transcrição) corre em paralelo num GPU \"emprestado\". O WhisperX NÃO distribui\n# a transcrição de um job por vários GPUs — o ganho por ficheiro é o overlap\n# transcrição∥diarização (~5-15%); o ganho a 2x surge com 2+ jobs simultâneos.",
+       "oldText": "# --- MULTI-GPU / DETEÇÃO AUTOMÁTICA ---\n# NUM_WORKERS slots = 1 processo worker por GPU. Jobs diferentes correm em\n# paralelo, um por GPU. O WhisperX NÃO distribui UM job por vários GPUs — o\n# ganho é throughput (jobs simultâneos), não latência de um único ficheiro."
+      },
+      {
+       "newText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q, wcfg: dict):\n    \"\"\"Pipeline: decode -> [transcrição ∥ diarização] -> alinhamento -> mapear oradores.\n    A diarização só precisa do ÁUDIO (não da transcrição), por isso corre em thread\n    paralela — de preferência num GPU emprestado (wcfg[\"diar_device\"]) para não\n    competir com a transcrição. Só o mapeamento final depende dos dois ramos.\n    `models` é um cache persistente do worker entre jobs.\n    O cancelamento é verificado apenas ENTRE etapas — as chamadas whisper/diarize\n    em si são opacas e não podem ser interrompidas a meio.\n    IMPORTANTE: mp.Event NUNCA pode ser enviado por Queue (objectos de sincronização\n    só passam por HERANÇA do Process()); por isso o cancel chega por uma fila de\n    ints, picklable, verificada nos pontos de controlo entre etapas.\"\"\"\n    import whisperx\n    w_device, w_diar_device = wcfg[\"device\"], wcfg[\"diar_device\"]",
+       "oldText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q, w_batch_size: int):\n    \"\"\"Pipeline completo (decode -> transcrever -> alinhar -> diarizar).\n    `models` é um cache persistente do worker entre jobs.\n    O cancelamento é verificado apenas ENTRE etapas — as chamadas whisper/diarize\n    em si são opacas e não podem ser interrompidas a meio.\n    IMPORTANTE: mp.Event NUNCA pode ser enviado por Queue (objectos de sincronização\n    só passam por HERANÇA do Process()); por isso o cancel chega por uma fila de\n    ints, picklable, verificada nos pontos de controlo entre etapas.\"\"\"\n    import whisperx"
+      },
+      {
+       "newText": "    # 1. DIARIZAÇÃO — independente da transcrição (só precisa do áudio): arranca já\n    # numa thread. Operações CUDA largam o GIL, logo os dois ramos trabalham mesmo\n    # em simultâneo — idealmente um em cada GPU.\n    diar_box: Dict[str, object] = {}\n\n    def _diarize_branch():\n        try:\n            if \"diarize\" not in models:\n                models[\"diarize\"] = whisperx.diarize.DiarizationPipeline(token=hf_token, device=w_diar_device)\n            t0 = time.monotonic()\n            diar_box[\"segments\"] = models[\"diarize\"](audio_array)\n            log(jtag, f\"diarização ({w_diar_device}): {time.monotonic()-t0:.1f}s\")\n        except Exception as e:\n            diar_box[\"error\"] = e  # re-lançada no ramo principal, após o join\n\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A identificar oradores... (em paralelo)\"})\n    diar_thread = threading.Thread(target=_diarize_branch, daemon=True)\n    diar_thread.start()\n\n    # 2. Transcrição — modelo mantido em cache entre jobs\n    if \"whisper\" not in models:\n        status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A carregar motor de IA (cold start)...\"})\n        t0 = time.monotonic()\n        models[\"whisper\"] = whisperx.load_model(model_size, w_device, compute_type=\"float16\", language=\"pt\")\n        log(jtag, f\"modelo whisper carregado em {time.monotonic()-t0:.1f}s\")\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"Transcrição em curso...\"})\n    t0 = time.monotonic()\n    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=wcfg[\"batch\"], language=\"pt\")\n    log(jtag, f\"transcrição: {time.monotonic()-t0:.1f}s ({len(result['segments'])} segmentos)\")\n\n    # Juntar os ramos ANTES de decidir cancelamentos — o custo da diarização já foi\n    # pago; o que um cancel após a transcrição poupa agora é apenas o alinhamento.\n    diar_thread.join()\n    if cancelled():\n        status_q.put({\"session_id\": sid, \"type\": \"CANCELLED\",\n                      \"msg\": \"Cancelado após a transcrição (alinhamento poupado).\"})\n        return\n    if \"error\" in diar_box:\n        raise diar_box[\"error\"]\n\n    # 3. Alinhamento — depende da transcrição; corre no GPU principal do job\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A alinhar marcações de tempo...\"})\n    if \"align\" not in models:\n        t0 = time.monotonic()\n        models[\"align\"] = whisperx.load_align_model(language_code=\"pt\", device=w_device)\n        log(jtag, f\"modelo de alinhamento carregado em {time.monotonic()-t0:.1f}s\")\n    model_a, metadata = models[\"align\"]\n    t0 = time.monotonic()\n    result = whisperx.align(result[\"segments\"], model_a, metadata, audio_array, w_device)\n    log(jtag, f\"alinhamento: {time.monotonic()-t0:.1f}s\")\n\n    if cancelled():\n        status_q.put({\"session_id\": sid, \"type\": \"CANCELLED\",\n                      \"msg\": \"Cancelado após o alinhamento (mapeamento de oradores poupado).\"})\n        return\n\n    # 4. Mapeamento de oradores — o ÚNICO passo que depende dos dois ramos\n    t0 = time.monotonic()\n    result = whisperx.assign_word_speakers(diar_box[\"segments\"], result)\n    log(jtag, f\"mapeamento de oradores: {time.monotonic()-t0:.1f}s\")\n\n    # Só liberta o temporário — os modelos ficam WARM para o próximo job\n    del audio_array, diar_box\n    gc.collect()",
+       "oldText": "    # 1. Transcrição — modelo mantido em cache entre jobs\n    if \"whisper\" not in models:\n        status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A carregar motor de IA (cold start)...\"})\n        t0 = time.monotonic()\n        models[\"whisper\"] = whisperx.load_model(model_size, device, compute_type=\"float16\", language=\"pt\")\n        log(jtag, f\"modelo whisper carregado em {time.monotonic()-t0:.1f}s\")\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"Transcrição em curso...\"})\n    t0 = time.monotonic()\n    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=w_batch_size, language=\"pt\")\n    log(jtag, f\"transcrição: {time.monotonic()-t0:.1f}s ({len(result['segments'])} segmentos)\")\n\n    if cancelled():\n        # transcrição já custou; poupa alinhamento+diarização\n        status_q.put({\"session_id\": sid, \"type\": \"CANCELLED\",\n                      \"msg\": \"Cancelado após a transcrição (alinhamento/diarização poupados).\"})\n        return\n\n    # 2. Alinhamento\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A alinhar marcações de tempo...\"})\n    if \"align\" not in models:\n        t0 = time.monotonic()\n        models[\"align\"] = whisperx.load_align_model(language_code=\"pt\", device=device)\n        log(jtag, f\"modelo de alinhamento carregado em {time.monotonic()-t0:.1f}s\")\n    model_a, metadata = models[\"align\"]\n    t0 = time.monotonic()\n    result = whisperx.align(result[\"segments\"], model_a, metadata, audio_array, device)\n    log(jtag, f\"alinhamento: {time.monotonic()-t0:.1f}s\")\n\n    if cancelled():\n        status_q.put({\"session_id\": sid, \"type\": \"CANCELLED\",\n                      \"msg\": \"Cancelado após o alinhamento (diarização poupada).\"})\n        return\n\n    # 3. Diarização\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A identificar oradores...\"})\n    if \"diarize\" not in models:\n        models[\"diarize\"] = whisperx.diarize.DiarizationPipeline(token=hf_token, device=device)\n    t0 = time.monotonic()\n    diarize_segments = models[\"diarize\"](audio_array)\n    result = whisperx.assign_word_speakers(diarize_segments, result)\n    log(jtag, f\"diarização: {time.monotonic()-t0:.1f}s\")\n\n    # Só liberta o temporário — os modelos ficam WARM para o próximo job\n    del audio_array, diarize_segments\n    gc.collect()"
+      },
+      {
+       "newText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q, wcfg: dict):",
+       "oldText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q, w_batch_size: int):"
+      },
+      {
+       "newText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q, wcfg)",
+       "oldText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q, w_batch_size)"
+      },
+      {
+       "newText": "def _worker_main(task_q, status_q, cancel_q, gpu_id, diar_gpu, w_batch_size):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    # O worker VÊ todos os GPUs (sem CUDA_VISIBLE_DEVICES, porque a diarização pode\n    # correr num GPU emprestado) — por isso usa strings explícitas \"cuda:N\".\n    import torch\n    if max(gpu_id, diar_gpu) + 1 > torch.cuda.device_count():\n        # falha rápida e legível em vez de esperar WORKER_STALL_SECS por um timeout\n        log(\"[WORKER]\", f\" CUDA insuficiente para gpu={gpu_id}/diar={diar_gpu} \"\n                        f\"(detetados {torch.cuda.device_count()}) — a terminar\")\n        status_q.put({\"session_id\": None, \"type\": \"ERROR\",\n                      \"msg\": \"GPU(s) indisponíveis no container (ver GPUs expostos).\"})\n        return\n    wcfg = {\"batch\": w_batch_size, \"device\": f\"cuda:{gpu_id}\", \"diar_device\": f\"cuda:{diar_gpu}\"}\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()}, gpu={gpu_id}, \"\n                    f\"diar={diar_gpu}, batch={w_batch_size})\")",
+       "oldText": "def _worker_main(task_q, status_q, cancel_q, gpu_id, w_batch_size):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    # ANTES de qualquer import de torch: este processo passa a ver APENAS o GPU do\n    # seu slot. Por isso o código usa \"cuda\" (índice 0 visível) = GPU físico gpu_id.\n    os.environ[\"CUDA_VISIBLE_DEVICES\"] = str(gpu_id)\n    import torch\n    if not torch.cuda.is_available():\n        # falha rápida e legível em vez de esperar WORKER_STALL_SECS por um timeout\n        log(\"[WORKER]\", f\"sem CUDA no gpu {gpu_id} — a terminar\")\n        status_q.put({\"session_id\": None, \"type\": \"ERROR\",\n                      \"msg\": f\"GPU {gpu_id} indisponível no container (ver GPUs expostos).\"})\n        return\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()}, gpu={gpu_id}, batch={w_batch_size})\")"
+      },
+      {
+       "newText": "        _run_worker_job(job, status_q, models, cancel_q, wcfg)",
+       "oldText": "        _run_worker_job(job, status_q, models, cancel_q, w_batch_size)"
+      },
+      {
+       "newText": "        self.gpu = gpu_ids[index] if index < len(gpu_ids) else index\n        # diarização ∥ transcrição: usar um GPU \"emprestado\" (o do slot vizinho).\n        # Com 1 GPU apenas, diariza no próprio GPU (continua em paralelo, só não\n        # há 2º chip — e há mais pressão de VRAM, algo a vigiar com BATCH_SIZE alto).\n        self.diar_gpu = gpu_ids[(index + 1) % len(gpu_ids)] if len(gpu_ids) > 1 else self.gpu",
+       "oldText": "        self.gpu = gpu_ids[index] if index < len(gpu_ids) else index\n        self.batch = batch_sizes[index] if batch_sizes and index < len(batch_sizes) else batch_size\n        self.proc = None"
+      },
+      {
+       "newText": "        log(\"[POOL]\", f\"{len(self.slots)} slot(s): \"\n                      f\"{[(s.gpu, f'diar={s.diar_gpu}', f'batch={s.batch}') for s in self.slots]}\")",
+       "oldText": "        log(\"[POOL]\", f\"{len(self.slots)} slot(s) -> GPU(s) {gpu_ids}, batch(es) \"\n                      f\"{[s.batch for s in self.slots]}\")"
+      },
+      {
+       "newText": "            slot.proc = self.ctx.Process(target=_worker_main,\n                                         args=(slot.task_q, slot.status_q, slot.cancel_q,\n                                               slot.gpu, slot.diar_gpu, slot.batch), daemon=True)\n            slot.proc.start()\n            log(f\"[POOL slot{slot.index}]\", f\"worker iniciado (pid={slot.proc.pid}, \"\n                                            f\"gpu={slot.gpu}, diar={slot.diar_gpu}, batch={slot.batch})\")",
+       "oldText": "            slot.proc = self.ctx.Process(target=_worker_main,\n                                         args=(slot.task_q, slot.status_q, slot.cancel_q,\n                                               slot.gpu, slot.batch), daemon=True)\n            slot.proc.start()\n            log(f\"[POOL slot{slot.index}]\", f\"worker iniciado (pid={slot.proc.pid}, \"\n                                            f\"gpu={slot.gpu}, batch={slot.batch})\")"
+      }
+     ],
+     "path": "app/server.py"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017633832,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_34d8de2fd1a84d1185914726",
+    "name": "bash",
+    "arguments": {
+     "command": "cd app && sed -n '18,20p' server.py | cat -A"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017638146,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_a9c997ee51d141acb06ecedf",
+    "name": "edit",
+    "arguments": {
+     "edits": [
+      {
+       "newText": "device = \"cuda\"  # legado; os workers usam strings explícitas \"cuda:N\" (a diarização pode correr noutro GPU)",
+       "oldText": "device = \"cuda\""
+      },
+      {
+       "newText": "# --- MULTI-GPU / DETEÇÃO AUTOMÁTICA ---\n# NUM_WORKERS slots = 1 processo worker por GPU. Jobs diferentes correm em\n# paralelo, um por GPU. Dentro de UM job, a diarização (independente da\n# transcrição) corre em paralelo num GPU \"emprestado\". O WhisperX NÃO distribui\n# a transcrição de um job por vários GPUs — o ganho por ficheiro é o overlap\n# transcrição∥diarização (~5-15%); o ganho a 2x surge com 2+ jobs simultâneos.",
+       "oldText": "# --- MULTI-GPU / DETEÇÃO AUTOMÁTICA ---\n# NUM_WORKERS slots = 1 processo worker por GPU. Jobs diferentes correm em\n# paralelo, um por GPU. O WhisperX NÃO distribui UM job por vários GPUs — o\n# ganho é throughput (jobs simultâneos), não latência de um único ficheiro."
+      },
+      {
+       "newText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q, wcfg: dict):\n    \"\"\"Pipeline: decode -> [transcrição ∥ diarização] -> alinhamento -> mapear oradores.\n    A diarização só precisa do ÁUDIO (não da transcrição), por isso corre em thread\n    paralela — de preferência num GPU emprestado (wcfg[\"diar_device\"]) para não\n    competir com a transcrição. Só o mapeamento final depende dos dois ramos.\n    `models` é um cache persistente do worker entre jobs.\n    O cancelamento é verificado apenas ENTRE etapas — as chamadas whisper/diarize\n    em si são opacas e não podem ser interrompidas a meio.\n    IMPORTANTE: mp.Event NUNCA pode ser enviado por Queue (objectos de sincronização\n    só passam por HERANÇA do Process()); por isso o cancel chega por uma fila de\n    ints, picklable, verificada nos pontos de controlo entre etapas.\"\"\"\n    import whisperx\n    w_device, w_diar_device = wcfg[\"device\"], wcfg[\"diar_device\"]",
+       "oldText": "def _worker_pipeline(job: dict, status_q, sid: str, models: dict, cancel_q, w_batch_size: int):\n    \"\"\"Pipeline completo (decode -> transcrever -> alinhar -> diarizar).\n    `models` é um cache persistente do worker entre jobs.\n    O cancelamento é verificado apenas ENTRE etapas — as chamadas whisper/diarize\n    em si são opacas e não podem ser interrompidas a meio.\n    IMPORTANTE: mp.Event NUNCA pode ser enviado por Queue (objectos de sincronização\n    só passam por HERANÇA do Process()); por isso o cancel chega por uma fila de\n    ints, picklable, verificada nos pontos de controlo entre etapas.\"\"\"\n    import whisperx"
+      },
+      {
+       "newText": "    # 1. DIARIZAÇÃO — independente da transcrição (só precisa do áudio): arranca já\n    # numa thread. Operações CUDA largam o GIL, logo os dois ramos trabalham mesmo\n    # em simultâneo — idealmente um em cada GPU.\n    diar_box: Dict[str, object] = {}\n\n    def _diarize_branch():\n        try:\n            if \"diarize\" not in models:\n                models[\"diarize\"] = whisperx.diarize.DiarizationPipeline(token=hf_token, device=w_diar_device)\n            t0 = time.monotonic()\n            diar_box[\"segments\"] = models[\"diarize\"](audio_array)\n            log(jtag, f\"diarização ({w_diar_device}): {time.monotonic()-t0:.1f}s\")\n        except Exception as e:\n            diar_box[\"error\"] = e  # re-lançada no ramo principal, após o join\n\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A identificar oradores... (em paralelo)\"})\n    diar_thread = threading.Thread(target=_diarize_branch, daemon=True)\n    diar_thread.start()\n\n    # 2. Transcrição — modelo mantido em cache entre jobs\n    if \"whisper\" not in models:\n        status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A carregar motor de IA (cold start)...\"})\n        t0 = time.monotonic()\n        models[\"whisper\"] = whisperx.load_model(model_size, w_device, compute_type=\"float16\", language=\"pt\")\n        log(jtag, f\"modelo whisper carregado em {time.monotonic()-t0:.1f}s\")\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"Transcrição em curso...\"})\n    t0 = time.monotonic()\n    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=wcfg[\"batch\"], language=\"pt\")\n    log(jtag, f\"transcrição: {time.monotonic()-t0:.1f}s ({len(result['segments'])} segmentos)\")\n\n    # Juntar os ramos ANTES de decidir cancelamentos — o custo da diarização já foi\n    # pago; o que um cancel após a transcrição poupa agora é apenas o alinhamento.\n    diar_thread.join()\n    if cancelled():\n        status_q.put({\"session_id\": sid, \"type\": \"CANCELLED\",\n                      \"msg\": \"Cancelado após a transcrição (alinhamento poupado).\"})\n        return\n    if \"error\" in diar_box:\n        raise diar_box[\"error\"]\n\n    # 3. Alinhamento — depende da transcrição; corre no GPU principal do job\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A alinhar marcações de tempo...\"})\n    if \"align\" not in models:\n        t0 = time.monotonic()\n        models[\"align\"] = whisperx.load_align_model(language_code=\"pt\", device=w_device)\n        log(jtag, f\"modelo de alinhamento carregado em {time.monotonic()-t0:.1f}s\")\n    model_a, metadata = models[\"align\"]\n    t0 = time.monotonic()\n    result = whisperx.align(result[\"segments\"], model_a, metadata, audio_array, w_device)\n    log(jtag, f\"alinhamento: {time.monotonic()-t0:.1f}s\")\n\n    if cancelled():\n        status_q.put({\"session_id\": sid, \"type\": \"CANCELLED\",\n                      \"msg\": \"Cancelado após o alinhamento (mapeamento de oradores poupado).\"})\n        return\n\n    # 4. Mapeamento de oradores — o ÚNICO passo que depende dos dois ramos\n    t0 = time.monotonic()\n    result = whisperx.assign_word_speakers(diar_box[\"segments\"], result)\n    log(jtag, f\"mapeamento de oradores: {time.monotonic()-t0:.1f}s\")\n\n    # Só liberta o temporário — os modelos ficam WARM para o próximo job\n    del audio_array, diar_box\n    gc.collect()",
+       "oldText": "    # 1. Transcrição — modelo mantido em cache entre jobs\n    if \"whisper\" not in models:\n        status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A carregar motor de IA (cold start)...\"})\n        t0 = time.monotonic()\n        models[\"whisper\"] = whisperx.load_model(model_size, device, compute_type=\"float16\", language=\"pt\")\n        log(jtag, f\"modelo whisper carregado em {time.monotonic()-t0:.1f}s\")\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"Transcrição em curso...\"})\n    t0 = time.monotonic()\n    result = models[\"whisper\"].transcribe(audio=audio_array, batch_size=w_batch_size, language=\"pt\")\n    log(jtag, f\"transcrição: {time.monotonic()-t0:.1f}s ({len(result['segments'])} segmentos)\")\n\n    if cancelled():\n        # transcrição já custou; poupa alinhamento+diarização\n        status_q.put({\"session_id\": sid, \"type\": \"CANCELLED\",\n                      \"msg\": \"Cancelado após a transcrição (alinhamento/diarização poupados).\"})\n        return\n\n    # 2. Alinhamento\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A alinhar marcações de tempo...\"})\n    if \"align\" not in models:\n        t0 = time.monotonic()\n        models[\"align\"] = whisperx.load_align_model(language_code=\"pt\", device=device)\n        log(jtag, f\"modelo de alinhamento carregado em {time.monotonic()-t0:.1f}s\")\n    model_a, metadata = models[\"align\"]\n    t0 = time.monotonic()\n    result = whisperx.align(result[\"segments\"], model_a, metadata, audio_array, device)\n    log(jtag, f\"alinhamento: {time.monotonic()-t0:.1f}s\")\n\n    if cancelled():\n        status_q.put({\"session_id\": sid, \"type\": \"CANCELLED\",\n                      \"msg\": \"Cancelado após o alinhamento (diarização poupada).\"})\n        return\n\n    # 3. Diarização\n    status_q.put({\"session_id\": sid, \"type\": \"STATUS\", \"msg\": \"A identificar oradores...\"})\n    if \"diarize\" not in models:\n        models[\"diarize\"] = whisperx.diarize.DiarizationPipeline(token=hf_token, device=device)\n    t0 = time.monotonic()\n    diarize_segments = models[\"diarize\"](audio_array)\n    result = whisperx.assign_word_speakers(diarize_segments, result)\n    log(jtag, f\"diarização: {time.monotonic()-t0:.1f}s\")\n\n    # Só liberta o temporário — os modelos ficam WARM para o próximo job\n    del audio_array, diarize_segments\n    gc.collect()"
+      },
+      {
+       "newText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q, wcfg: dict):",
+       "oldText": "def _run_worker_job(job: dict, status_q, models: dict, cancel_q, w_batch_size: int):"
+      },
+      {
+       "newText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q, wcfg)",
+       "oldText": "    try:\n        _worker_pipeline(job, status_q, sid, models, cancel_q, w_batch_size)"
+      },
+      {
+       "newText": "def _worker_main(task_q, status_q, cancel_q, gpu_id, diar_gpu, w_batch_size):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    # O worker VÊ todos os GPUs (sem CUDA_VISIBLE_DEVICES, porque a diarização pode\n    # correr num GPU emprestado) — por isso usa strings explícitas \"cuda:N\".\n    import torch\n    if max(gpu_id, diar_gpu) + 1 > torch.cuda.device_count():\n        # falha rápida e legível em vez de esperar WORKER_STALL_SECS por um timeout\n        log(\"[WORKER]\", f\" CUDA insuficiente para gpu={gpu_id}/diar={diar_gpu} \"\n                        f\"(detetados {torch.cuda.device_count()}) — a terminar\")\n        status_q.put({\"session_id\": None, \"type\": \"ERROR\",\n                      \"msg\": \"GPU(s) indisponíveis no container (ver GPUs expostos).\"})\n        return\n    wcfg = {\"batch\": w_batch_size, \"device\": f\"cuda:{gpu_id}\", \"diar_device\": f\"cuda:{diar_gpu}\"}\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()}, gpu={gpu_id}, \"\n                    f\"diar={diar_gpu}, batch={w_batch_size})\")",
+       "oldText": "def _worker_main(task_q, status_q, cancel_q, gpu_id, w_batch_size):\n    \"\"\"Loop do processo worker. Importa a stack pesada e mantém modelos entre jobs.\n    Sai após WORKER_IDLE_TIMEOUT sem tarefas -> o SO liberta VRAM e RAM todas.\"\"\"\n    # ANTES de qualquer import de torch: este processo passa a ver APENAS o GPU do\n    # seu slot. Por isso o código usa \"cuda\" (índice 0 visível) = GPU físico gpu_id.\n    os.environ[\"CUDA_VISIBLE_DEVICES\"] = str(gpu_id)\n    import torch\n    if not torch.cuda.is_available():\n        # falha rápida e legível em vez de esperar WORKER_STALL_SECS por um timeout\n        log(\"[WORKER]\", f\"sem CUDA no gpu {gpu_id} — a terminar\")\n        status_q.put({\"session_id\": None, \"type\": \"ERROR\",\n                      \"msg\": f\"GPU {gpu_id} indisponível no container (ver GPUs expostos).\"})\n        return\n    import whisperx  # noqa: F401  — o import aqui marca o início do custo de IA\n    log(\"[WORKER]\", f\"stack de IA carregada (pid={os.getpid()}, gpu={gpu_id}, batch={w_batch_size})\")"
+      },
+      {
+       "newText": "        _run_worker_job(job, status_q, models, cancel_q, wcfg)",
+       "oldText": "        _run_worker_job(job, status_q, models, cancel_q, w_batch_size)"
+      },
+      {
+       "newText": "        self.gpu = gpu_ids[index] if index < len(gpu_ids) else index\n        # diarização ∥ transcrição: usar um GPU \"emprestado\" (o do slot vizinho).\n        # Com 1 GPU apenas, diariza no próprio GPU (continua em paralelo, só não\n        # há 2º chip — e há mais pressão de VRAM, algo a vigiar com BATCH_SIZE alto).\n        self.diar_gpu = gpu_ids[(index + 1) % len(gpu_ids)] if len(gpu_ids) > 1 else self.gpu",
+       "oldText": "        self.gpu = gpu_ids[index] if index < len(gpu_ids) else index"
+      },
+      {
+       "newText": "        log(\"[POOL]\", f\"{len(self.slots)} slot(s): \"\n                      f\"{[(s.gpu, f'diar={s.diar_gpu}', f'batch={s.batch}') for s in self.slots]}\")",
+       "oldText": "        log(\"[POOL]\", f\"{len(self.slots)} slot(s) -> GPU(s) {gpu_ids}, batch(es) \"\n                      f\"{[s.batch for s in self.slots]}\")"
+      },
+      {
+       "newText": "            slot.proc = self.ctx.Process(target=_worker_main,\n                                         args=(slot.task_q, slot.status_q, slot.cancel_q,\n                                               slot.gpu, slot.diar_gpu, slot.batch), daemon=True)\n            slot.proc.start()\n            log(f\"[POOL slot{slot.index}]\", f\"worker iniciado (pid={slot.proc.pid}, \"\n                                            f\"gpu={slot.gpu}, diar={slot.diar_gpu}, batch={slot.batch})\")",
+       "oldText": "            slot.proc = self.ctx.Process(target=_worker_main,\n                                         args=(slot.task_q, slot.status_q, slot.cancel_q,\n                                               slot.gpu, slot.batch), daemon=True)\n            slot.proc.start()\n            log(f\"[POOL slot{slot.index}]\", f\"worker iniciado (pid={slot.proc.pid}, \"\n                                            f\"gpu={slot.gpu}, batch={slot.batch})\")"
+      }
+     ],
+     "path": "app/server.py"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017697267,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_5d0cc697ea064b6f8a9a0a42",
+    "name": "bash",
+    "arguments": {
+     "command": "cd app && python3 -m py_compile server.py && echo OK && grep -n -A6 \"def __init__(self, index\" server.py | head -20 && grep -n \"w_batch_size\\|wcfg\" server.py | head -20"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017701099,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_d1ee5b41afae4be697bd0b45",
+    "name": "read",
+    "arguments": {
+     "limit": 14,
+     "offset": 335,
+     "path": "app/server.py"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017705974,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_cba996a5412744e6b6865704",
+    "name": "edit",
+    "arguments": {
+     "edits": [
+      {
+       "newText": "        CFG = {'batch': 16, 'device': 'cpu', 'diar_device': 'cpu'}\n        server._worker_pipeline = lambda job, q, sid, models, cq, cfg: (time.sleep(0.12), q.put({'session_id': sid, 'type': 'STATUS', 'msg': 'fim'}))\n        q = pyqueue.Queue()\n        server._run_worker_job({'session_id': 's', 'job_id': 'jb', 'audio': b''}, q, {}, fake_cancel, CFG)",
+       "oldText": "        server._worker_pipeline = lambda job, q, sid, models, cq, bs: (time.sleep(0.12), q.put({'session_id': sid, 'type': 'STATUS', 'msg': 'fim'}))\n        q = pyqueue.Queue()\n        server._run_worker_job({'session_id': 's', 'job_id': 'jb', 'audio': b''}, q, {}, fake_cancel, 16)"
+      },
+      {
+       "newText": "        def boom(job, q2, sid, models, cq, cfg): raise RuntimeError('detalhe-interno-secreto')\n        server._worker_pipeline = boom\n        q = pyqueue.Queue()\n        server._run_worker_job({'session_id': 's', 'job_id': 'jb', 'audio': b''}, q, {}, pyqueue.Queue(), CFG)",
+       "oldText": "        def boom(job, q2, sid, models, cq, bs): raise RuntimeError('detalhe-interno-secreto')\n        server._worker_pipeline = boom\n        q = pyqueue.Queue()\n        server._run_worker_job({'session_id': 's', 'job_id': 'jb', 'audio': b''}, q, {}, pyqueue.Queue(), 16)"
+      }
+     ],
+     "path": "tests/server_smoke.py"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017716826,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_b03cbe827a19467484c5e9b2",
+    "name": "edit",
+    "arguments": {
+     "edits": [
+      {
+       "newText": "      # Multi-GPU: por omissão o servidor deteta os GPUs visíveis no container\n      # (nvidia-smi) e cria 1 worker por GPU. Dentro de UM job, a diarização corre\n      # em paralelo com a transcrição, no GPU do outro slot. Overrides:\n      # - NUM_WORKERS=2\n      # - GPU_IDS=0,1",
+       "oldText": "      # Multi-GPU: por omissão o servidor deteta os GPUs visíveis no container\n      # (nvidia-smi) e cria 1 worker por GPU. Estes variáveis sobrepõem-se:\n      # - NUM_WORKERS=2\n      # - GPU_IDS=0,1"
+      }
+     ],
+     "path": "docker-compose.yml"
+    }
+   },
+   {
+    "type": "toolCall",
+    "id": "call_a33f3a0b509146499b7753e9",
+    "name": "bash",
+    "arguments": {
+     "command": "docker run --rm transcription-transcribe-server:latest bash -lc 'ls ~/.cache/huggingface/hub 2>/dev/null; ls /root/.cache/huggingface/hub 2>/dev/null' | head"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017726842,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_21a106471c884fb8a866ba24",
+    "name": "bash",
+    "arguments": {
+     "command": "docker run --rm -v \"$PWD/app:/app:ro\" -v \"$PWD/tests:/tests:ro\" transcription-transcribe-server:latest python3 /tests/server_smoke.py 2>&1 | tail -12",
+     "timeout": 180
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017737765,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_b0dac3566bb44977a39415c0",
+    "name": "bash",
+    "arguments": {
+     "command": "docker run --rm --gpus all -v \"$PWD/app:/app:ro\" transcription-transcribe-server:latest python3 - <<'EOF' 2>&1 | grep -v \"^==\\|CUDA Version\\|NVIDIA\\|license\\|container\\|^$\\|^You \"\nimport sys; sys.path.insert(0, \"/app\")\nimport multiprocessing as mp, threading, time\n\nimport torch\nprint(\"device_count:\", torch.cuda.device_count())\n\n# 1) o núcleo da mudança: UM processo a usar os DOIS GPUs, em threads concorrentes\ndef work(dev):\n    x = torch.randn(2048, 2048, device=f\"cuda:{dev}\")\n    for _ in range(50): x = torch.relu(x @ x)\n    torch.cuda.synchronize(dev)\n    print(f\"cuda:{dev} OK, livre={torch.cuda.memory_allocated(dev)/1e6:.0f}MB\")\nts = [threading.Thread(target=work, args=(d,)) for d in (0, 1)]\n[t.start() for t in ts]; [t.join() for t in ts]\n\n# 2) o caminho de fast-fail: worker pedido para um GPU inexistente\nctx = mp.get_context(\"spawn\")\nsq = ctx.Queue()\np = ctx.Process(target=\"server._worker_main\", daemon=True)  # placeholder, substituído abaixo\nEOF\necho \"---- (parte 2 separada) ----\"",
+     "timeout": 300
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017758528,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_613b715f58fc4ea9a5b06bbc",
+    "name": "bash",
+    "arguments": {
+     "command": "docker run --rm --gpus all -v \"$PWD/app:/app:ro\" transcription-transcribe-server:latest python3 - <<'EOF'\nimport sys; sys.path.insert(0, \"/app\")\nimport threading, multiprocessing as mp\n\nimport torch\nprint(\"device_count:\", torch.cuda.device_count())\n\n# 1) o núcleo da mudança: UM processo, DOIS GPUs, threads concorrentes\ndef work(dev):\n    x = torch.randn(2048, 2048, device=f\"cuda:{dev}\")\n    for _ in range(50): x = torch.relu(x @ x)\n    torch.cuda.synchronize(dev)\n    print(f\"cuda:{dev} OK\")\nts = [threading.Thread(target=work, args=(d,)) for d in (0, 1)]\n[t.start() for t in ts]; [t.join() for t in ts]\n\n# 2) fast-fail: worker com gpu_id inexistente deve emitir ERROR, não encravar\nctx = mp.get_context(\"spawn\")\nsq = ctx.Queue()\np = ctx.Process(target=__import__(\"server\")._worker_main,\n                args=(ctx.Queue(), sq, ctx.Queue(), 7, 0, 16), daemon=True)\np.start()\nprint(\"fast-fail msg:\", sq.get(timeout=180))\np.join(5)\nEOF",
+     "timeout": 400
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017767048,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_729582a6ab2f4d5db87c74c9",
+    "name": "bash",
+    "arguments": {
+     "command": "cat > /tmp/gpucheck.py <<'EOF'\nimport sys; sys.path.insert(0, \"/app\")\nimport threading, multiprocessing as mp\n\nimport torch\nprint(\"device_count:\", torch.cuda.device_count(), flush=True)\n\ndef work(dev):\n    x = torch.randn(2048, 2048, device=f\"cuda:{dev}\")\n    for _ in range(50): x = torch.relu(x @ x)\n    torch.cuda.synchronize(dev)\n    print(f\"cuda:{dev} OK\", flush=True)\nts = [threading.Thread(target=work, args=(d,)) for d in (0, 1)]\n[t.start() for t in ts]; [t.join() for t in ts]\n\nctx = mp.get_context(\"spawn\")\nimport server\nsq = ctx.Queue()\np = ctx.Process(target=server._worker_main,\n                args=(ctx.Queue(), sq, ctx.Queue(), 7, 0, 16), daemon=True)\np.start()\nprint(\"fast-fail msg:\", sq.get(timeout=180), flush=True)\np.join(5)\nprint(\"DONE\", flush=True)\nEOF\ndocker run --rm --gpus all -v \"$PWD/app:/app:ro\" -v /tmp/gpucheck.py:/tmp/gpucheck.py:ro transcription-transcribe-server:latest python3 /tmp/gpucheck.py; echo \"exit=$?\"",
+     "timeout": 400
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793017961662,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_47b6f8256c1d4b788fd85cd3",
+    "name": "bash",
+    "arguments": {
+     "command": "cat > /tmp/gpucheck2.py <<'EOF'\nimport sys; sys.path.insert(0, \"/app\")\nimport multiprocessing as mp\n\ndef main():\n    ctx = mp.get_context(\"spawn\")\n    import server\n    tq, sq, cq = ctx.Queue(), ctx.Queue(), ctx.Queue()\n    p = ctx.Process(target=server._worker_main, args=(tq, sq, cq, 7, 0, 16), daemon=True)\n    p.start()\n    try:\n        print(\"fast-fail msg:\", sq.get(timeout=180), flush=True)\n    except Exception as e:\n        print(\"FAIL: no ERROR message, got\", e, flush=True)\n    p.join(10)\n    print(\"worker exited:\", not p.is_alive(), flush=True)\n\nif __name__ == \"__main__\":\n    main()\nEOF\ndocker run --rm --gpus all -v \"$PWD/app:/app:ro\" -v /tmp/gpucheck2.py:/tmp/gpucheck.py:ro transcription-transcribe-server:latest python3 /tmp/gpucheck.py 2>&1 | grep -Ev \"CUDA Version|copyright|license|container|^=|NVIDIA|^\\s*$|You \"",
+     "timeout": 400
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793021225205,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_3f46c3110597499bb2de7cda",
+    "name": "bash",
+    "arguments": {
+     "command": "cat > /tmp/realpipe.py <<'EOF'\n# réplica fiel do _worker_main/_worker_pipeline: CUDA_VISIBLE_DEVICES filtrado+ordenado,\n# whisper/alinhamento em \"cuda\", diarização em thread no \"cuda:1\" emprestado\nimport os, sys, threading, time\nsys.path.insert(0, \"/app\")\nGPU_ID, DIAR_GPU = 1, 0   # caso difícil: gpu físico 1, diar no físico 0\nvisible = [GPU_ID, DIAR_GPU]\nos.environ[\"CUDA_VISIBLE_DEVICES\"] = \",\".join(map(str, visible))\nimport numpy as np, torch\nprint(\"visible devices:\", torch.cuda.device_count())\nimport whisperx\n\nm = whisperx.load_model(\"tiny\", \"cuda\", compute_type=\"float16\", language=\"pt\")\naudio = np.concatenate([np.sin(2*np.pi*300*np.arange(16000*8)/16000), np.zeros(16000*2)]).astype(\"float32\")*0.3\n\nbox = {}\ndef diar():\n    try:\n        t0 = time.monotonic()\n        dp = whisperx.diarize.DiarizationPipeline(device=\"cuda:1\")\n        box[\"segments\"] = dp(audio)\n        print(f\"diarização em cuda:1 ok ({time.monotonic()-t0:.1f}s)\")\n    except Exception as e:\n        box[\"error\"] = repr(e)\nth = threading.Thread(target=diar); th.start()\n\nres = m.transcribe(audio=audio, batch_size=16, language=\"pt\")\nprint(\"transcrição ok:\", len(res[\"segments\"]), \"segmentos\")\nth.join()\nif \"error\" in box: raise SystemExit(\"DIAR FALHOU: \" + box[\"error\"])\n\nam, meta = whisperx.load_align_model(language_code=\"pt\", device=\"cuda\")\nres = whisperx.align(res[\"segments\"], am, meta, audio, \"cuda\")\nprint(\"alinhamento ok\")\nout = whisperx.assign_word_speakers(box[\"segments\"], res)\nprint(\"mapeamento ok; speakers:\", sorted(set(s.get(\"speaker\",\"UNK\") for s in out[\"segments\"])))\nprint(\"PIPELINE COMPLETA OK\")\nEOF\nHF=$(grep '^HF_TOKEN=' .env | cut -d= -f2-)\ndocker run --rm --gpus all -e HF_TOKEN=\"$HF\" -v \"$PWD/app:/app:ro\" -v /tmp/realpipe.py:/tmp/realpipe.py:ro transcription-transcribe-server:latest python3 /tmp/realpipe.py 2>&1 | grep -Ev \"CUDA Version|NVIDIA Corp|governed|Deep Learning|copy of this|^\\s*$|^=|convenience|pulling and using|developer.nvidia\"",
+     "timeout": 900
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793021260864,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_6369c53d700442d0b37db3f4",
+    "name": "bash",
+    "arguments": {
+     "command": "docker run --rm -v \"$PWD/app:/app:ro\" -v \"$PWD/tests:/tests:ro\" transcription-transcribe-server:latest python3 /tests/server_smoke.py 2>&1 | tail -4; node tests/smoke.mjs >/dev/null 2>&1 && echo \"smoke.mjs OK\" || echo \"smoke.mjs falhou (ver)\"",
+     "timeout": 180
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793021374704,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_2dbe107690de4a809dbabc2f",
+    "name": "bash",
+    "arguments": {
+     "command": "cd app && grep -rn \"Karaoke\" --include=\"*.html\" --include=\"*.js\" . ; node ../tests/smoke.mjs >/dev/null 2>&1 && echo \"smoke.mjs OK\" || node ../tests/smoke.mjs 2>&1 | tail -5",
+     "timeout": 120
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793021468925,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_4dbda94a58a64206afddf81d",
+    "name": "bash",
+    "arguments": {
+     "command": "node tests/smoke.mjs >/dev/null 2>&1 && echo \"smoke.mjs OK\"",
+     "timeout": 120
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793022135679,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_7fbc1db21399412b9bfc5324",
+    "name": "bash",
+    "arguments": {
+     "command": "docker run --rm transcription-transcribe-server:latest python3 -c \"\nimport whisperx, sys\nprint('versão:', getattr(whisperx, '__version__', '?'))\nprint('tem atributo diarize?', hasattr(whisperx, 'diarize'))\nimport whisperx.diarize\nprint('após import direto do submodule, tem?', hasattr(whisperx, 'diarize'))\n\" 2>&1 | tail -4\necho \"--- __init__.py ---\"\ndocker run --rm transcription-transcribe-server:latest cat /usr/local/lib/python3.12/dist-packages/whisperx/__init__.py",
+     "timeout": 120
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793022273582,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_291fba6ffa63408f9fe77931",
+    "name": "bash",
+    "arguments": {
+     "command": "docker run --rm transcription-transcribe-server:latest python3 -c \"\nimport whisperx\nfrom whisperx.diarize import DiarizationPipeline\nprint('import patterns OK:', callable(DiarizationPipeline))\" 2>&1 | tail -1\ncd app && python3 -m py_compile server.py && echo \"server.py OK\"\ndocker run --rm -v \"$PWD/app:/app:ro\" -v \"$PWD/tests:/tests:ro\" transcription-transcribe-server:latest python3 /tests/server_smoke.py 2>&1 | tail -2",
+     "timeout": 180
+    }
+   },
+   {
+    "type": "toolCall",
+    "id": "call_cd0014124a3a40d48075fa00",
+    "name": "bash",
+    "arguments": {
+     "command": "sed -i 's/whisperx\\.diarize\\.DiarizationPipeline/device=DIAR_DEV; DiarizationPipeline/; ' /dev/null 2>/dev/null; grep -n \"DiarizationPipeline\" /tmp/realpipe.py 2>/dev/null"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "timestamp": 1793022285710,
+  "content": [
+   {
+    "type": "toolCall",
+    "id": "call_c7978a88101e406f8b985213",
+    "name": "bash",
+    "arguments": {
+     "command": "python3 - <<'EOF'\nimport re\np = \"/tmp/realpipe.py\"\ns = open(p).read()\ns = s.replace(\"dp = whisperx.diarize.DiarizationPipeline(device=\\\"cuda:1\\\")\",\n              \"from whisperx.diarize import DiarizationPipeline\\n        dp = DiarizationPipeline(device=\\\"cuda:1\\\")\")\nopen(p, \"w\").write(s)\nEOF\ngrep -n \"DiarizationPipeline\" /tmp/realpipe.py\ndocker run --rm -v \"$PWD/app:/app:ro\" -v \"$PWD/tests:/tests:ro\" transcription-transcribe-server:latest python3 /tests/server_smoke.py 2>&1 | tail -2",
+     "timeout": 180
+    }
+   }
+  ]
+ }
+]

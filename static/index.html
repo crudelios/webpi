@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- no 'unsafe-inline' in script-src: no shipped document has an inline <script>
+     (handlers are assigned via properties, which CSP does not gate), and the
+     lightbox popup written by document.write carries only a <style> — that one
+     needs style-src, which keeps 'unsafe-inline' for the inline style="" chrome -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- the tab icon is the compact master: the browser rasterizes the vector at
+     exactly the size it needs (16-24px), and that master is drawn heavy, with
+     no hairlines to disappear. The display master stays for the manifest PNGs
+     and the README, where contrast is a feature, not a liability -->
+<link rel="icon" href="/static/icon-compact.svg" type="image/svg+xml">
+<!-- PNG favicons: the fallback for browsers that rasterize SVG badly (or not
+     at all), and what Windows uses for the small taskbar/site-pin sizes -->
+<link rel="alternate icon" href="/static/favicon-48.png" sizes="48x48" type="image/png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<meta name="theme-color" content="#0f1115">
+<!-- BOTH on purpose: `mobile-web-app-capable` is the standard name Chrome and
+     Firefox read (without it Chrome prints a deprecation warning on every load),
+     and the apple- one is still what iOS below ~16.4 needs to launch installed
+     without the browser chrome. Deleting either half breaks one audience. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="webpi">
+<title>webpi</title>
+<script src="/static/vendor/marked.min.js"></script>
+<script src="/static/vendor/purify.min.js"></script>
+<script src="/static/vendor/diff.min.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <button id="menuBtn" aria-label="Sidebar">☰</button>
+  <!-- ONE control, two tiers, one meaning (see sideToggle() in app.js and the
+       body.sideAway rule in app.css): on a wide window it collapses the sidebar that
+       is normally part of the page — expanded by default, remembered as webpi:side —
+       and on a phone it pushes the drawer whose other doors are the swipe, the ✕ and
+       the scrim. Its NAME is state-dependent («Esconder» vs «Mostrar»), so app.js owns
+       the title/aria-label; the static one here is only the fallback for the fraction
+       of a second before the script runs. -->
+  <h1>webpi</h1>
+  <!-- jump between MY messages: on desktop the chip is CENTERED on the window
+       (absolute over the header, centered by LAYOUT — see the #navBtn note in
+       app.css), so it is out of the header's flex row and the right-hand group is
+       the icon plus the status, whatever the chip says. The words ARE the label
+       («As minhas mensagens»): the chip is a control and its words already say
+       what it does, so there is no arrow glyph. On the phone tier the chip is
+       never displayed — #navFab takes over in the right rail. The chip now carries the
+       SAME artwork as the FAB, to the left of the words: one glyph, two tiers, so the
+       header and the rail say the same thing. Two rules make that safe here:
+       * **the text lives in a `<span data-i18n>`** and NOT on the button: `data-i18n`
+         writes `textContent`, which would paste the words over the `<svg>` (the exact
+         #sendBtn trap documented in AGENTS.md);
+       * **scale is exactly 1** (`viewBox` side == the CSS size, 21), because the mark's
+         clear space inside the letter is 1.8 glyph units and that is only 1.8 CSS px if
+         the artwork is not shrunk — at 16px it is 1.4px (below the legibility floor) and
+         the strokes land on a fractional pixel phase, which is the seam the bulk glyph
+         note describes. The artwork is therefore NOT scaled down for the chip; the box is
+         re-centred on its INK BOX instead (viewBox 1.5 1 21 21 → 1.6px of margin left/
+         right, 3.1px top/bottom), where the FAB centres on the ink CENTROID (its own
+         viewBox y is −0.05), because a circle and a text line want different targets. -->
+  <button id="navBtn" data-i18n-tt="nav_tt" title="Jump between the messages you sent" aria-label="Jump between the messages you sent"><svg viewBox="1.5 0.5 21 21" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10h-6.5L12 18l-1.5-3H4z"/><g stroke-width="1.5"><path d="M7.5 8v4h3.5V8"/><path d="M13.5 10h3"/></g></svg><span data-i18n="nav_chip">My messages</span></button>
+  <!-- tools/reasoning visibility: ONE glyph, four explicit verbs inside (the
+       state is genuinely mixed, so a toggle label would be derived and would lie
+       half the time). Desktop order is «este ícone · pi ativo <modelo>» (the nav chip
+       left the group on 2025-11-21 — it is centered on the window now, see the #navBtn
+       note above): the glyph is the first member of the right-hand group and carries the
+       row's one auto margin, just before the session truth; on the phone tier the same
+       DOM order leaves the glyph right after the title, where it was always
+       reachable with the thumb. Measured at 1200/761/390/320px with a realistic
+       and an absurdly long model name: no overlap with the centered chip, no
+       right overflow, no horizontal scroll, and the header's height and the
+       status box byte-identical to the
+       baseline. Same language as the bubble kebab: a small glyph, a generous
+       invisible target on touch, and the focus hint written out because #bulkBtn
+       out-specifies button:focus-visible (without it a Tab onto it paints nothing). -->
+  <span class="hbwrap" id="bulkWrap">
+    <!-- The glyph: two chat bubbles, one behind the other (only its top edge and
+         right side show, both ends tucked under the front bubble's border) with
+         a solid ▾ ▸ pair inside the front one (the same filled triangles the verb rows
+         draw, in the menu's own order) — the same bubble family as #navFab, so the
+         header reads as «something about the conversation».
+         Geometry measured, not eyeballed (see the bulk scenario, which asserts it):
+         the viewBox is centred on the INK box, because a length-weighted centroid is
+         the right target for a diagonal stroke like ic-send but for two nested
+         rectangles it is dominated by the back bubble's long top edge and would park
+         visible dead space above the artwork (the scenario prints both, so a change
+         can see the difference); the back bubble is offset 3u so the daylight between
+         the two strokes is 2.5u path-to-path; the mark sits 2.51u clear of the front
+         border; and no stroke comes within 1.25u of the svg's box, so the round caps are
+         never cut (measured margins: 1.5 left/right, 2.0 top, 1.0 at the tail tip — the
+         half-unit shift below is what spends that bottom room, so it is the tight one).
+         **`stroke-width="1"` is declared on the svg, the viewBox starts at x=1 (not 1.5),
+         and every axis-aligned stroke centre sits at a half-unit DEVICE offset from the
+         viewBox origin** (path y 2.5/5.5/12.5/15.5 → offset 2.5/5.5/12.5/15.5; path x
+         3.5/6.5/16.5/19.5 → offset 2.5/5.5/15.5/18.5). The phase is measured from the
+         viewBox origin, never from the path numbers: with vb.x = 1.5 a path x of 3.5 sat at
+         offset 2.0 and split across two device pixels while 3.5 «looked» like a half-unit —
+         that is why changing the origin is cheaper and safer than shifting four paths. That is the
+         device-pixel phase rule: with an ODD stroke width a line is sharp only when its
+         centre falls between two device pixels. Before this, the horizontals were at
+         integers (y 2/5/12/15/18) while the verticals were already at half-units, so at
+         DPR 1 (a 1x desktop monitor at 100%) every stroke split across two device pixels —
+         measured peak brightness ~58% of the ink on both axes (an earlier note here claimed
+         the verticals were crisp and only the horizontals split: that was never measured and
+         it is wrong — the phase is counted from the viewBox origin, and both axes were off),
+         and that is what reads as «os ícones ficam desfocados» (sharper again at 150% zoom,
+         which makes deviceScaleFactor 1.5 and gives the line a fully lit core). Now
+         measured with tools/pixel_phase.mjs: coverage 1.0 at DPR 1.5, 2 and 3, and on most
+         edges at DPR 1 (was 0.58 and 0.79). DPR 1.25/1.75 cannot be fixed by coordinates with a 1px stroke — a thicker
+         line (≥1.6) is the only lever there. The svg used to carry NO stroke-width at all
+         and drew at the UA default of 1 while the notes claimed 1.7: the `bulk` scenario
+         now asserts the attribute is present and equals the computed width, and asserts the
+         half-unit phase by reading runs of ≥3 samples that share a coordinate.
+         **The other half: the element's own box.** Coordinates inside the svg are offsets
+         from the element's origin, and at DPR 1 the header's flex row hands that origin a
+         FRACTIONAL position (measured `left: 1082.141, top: 9.594`) — so no artwork can be
+         sharp if the box is not on the grid. `snapLiveBoxes()` (app.js) now pins it, with the
+         same 1/DPR snap the bulk menu's clamp uses, and the `bulk` scenario keeps it on the
+         grid across relayouts. Saying exactly what it bought, because the honest number is
+         unglamorous: it did NOT change this glyph's coverage at DPR 1 (the soft vertical
+         measures 0.65 with and without it; the strong edges were already 1.0, a fill diagonal
+         0.43 — a diagonal is antialiased by nature). What it removes is the VARIANCE: without
+         it, a longer model name in the header slides the box by an arbitrary fraction and
+         every edge's phase with it. The lever that would actually brighten a 1u edge at a
+         fractional DPR is a thicker line (a 2-device-px stroke always contains a fully lit
+         pixel whatever the phase — but here it closes the daylight between the two bubbles),
+         which is a look decision for the user, not a fix.
+         **Scale must be exactly 1** (`viewBox` side == the svg's CSS size, 20 here) and
+         every coordinate a multiple of 0.5: the first version drew a 21.7u artwork at
+         20 CSS px, a scale of 0.9217, and that put each stroke on a DIFFERENT subpixel
+         phase — two parallel lines then antialias unevenly and the eye reads a faint
+         seam at the top of the bubbles (reported from a phone at >100% zoom: «vê-se
+         subtilmente as letras por trás»). Same lesson as the nav modal's hairline:
+         positions land on whole device pixels or the antialiasing beats.
+         The mark is the pair of SOLID triangles the verb rows themselves draw: ▾ then ▸
+         (in this app the down triangle is the expand mark and the right one the collapse
+         mark — a closed bubble shows a right marker, an open one a down marker — in the
+         order the menu lists them: «expandir todas as tools» then «fechar todas as
+         tools»). It used to be stroked chevrons («> <», before that «v >»); solid is the
+         same ink as the rows' marks, so the header says the two verbs in the same alphabet
+         the menu answers with. The ▸ sits on the RIGHT so it does not stack above the
+         bubble's own tail (x 10..12, itself a V). Sizes: the rows draw 7×6 (▾) and 6×6 (▸);
+         here they are 4×3 and 3×4 — the body is only 13u wide, two half-scale marks plus a
+         1u gap fit with 2.5u of daylight to each long edge, and the mirrored pair (wider
+         than tall / taller than wide) keeps both at the same ink area. Centred on the front
+         bubble's BODY (its two long edges): mark ink x 6..14, y 8.5..12.5 against body edges
+         3.5/16.5 and 5.5/15.5, so the mark's centre is exactly the body's centre (10, 10.5)
+         and the measured desvio is (−0.08, 0.01). Half
+         a unit off to the right (an earlier version) reads as «descentrado» even though the
+         ink box of the whole glyph is centred — the bulk scenario measures the mark against
+         the bubble's own edges, not against these numbers (and those were stale: they
+         described an older mark). -->
+    <button id="bulkBtn" data-i18n-tt="bulk_tt" title="Show or hide the tools and the reasoning"
+            aria-haspopup="true" aria-expanded="false"><svg viewBox="1 0 20 20" width="20" height="20" stroke-width="1"
+      fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M6.5 5V2.5h13v10h-3"/>
+      <path d="M3.5 5.5h13v10H11l-1 3-1-3H3.5z"/>
+      <path fill="currentColor" stroke="none" d="M6 9h4L8 12z M11 8.5v4l3-2z"/></svg></button>
+    <span class="kmenu hmenu" id="bulkMenu" role="menu"></span>
+  </span>
+  <div class="status" id="status"><span class="dot"></span><span id="statusText" data-i18n="pi_stopped">pi parado</span></div>
+</header>
+
+<div id="layout">
+  <aside id="sidebar">
+    <!-- TWO BIG GROUPS, each header IS the toggle (a caption you cannot click is a state you
+         cannot see). Open by default; the choice is remembered per group. The wrapper is a
+         <div>, not a <section>: `aside section` carries padding and a hairline, and a group
+         must not double them. The chevron and the hiding both hang off aria-expanded — one
+         source of truth, so the look can never disagree with what an AT announces. -->
+    <div class="group" id="grpSessions">
+      <button class="ghead" id="grpSessionsHead" aria-expanded="true" aria-controls="grpSessionsBody">
+        <i class="gdisc" aria-hidden="true"></i><span data-i18n="grp_sessions">Sessões</span>
+      </button>
+      <div class="gbody" id="grpSessionsBody">
+        <section>
+          <h2 data-i18n="active_session">Sessão ativa</h2>
+          <div id="activeInfo" data-i18n="none" style="font-size:13px;color:var(--muted);word-break:break-all">nenhuma</div>
+          <div class="actions" style="margin-top:8px">
+            <button id="abortBtn" class="danger" disabled data-i18n="abort">Abortar</button>
+            <button id="compactBtn" disabled data-i18n="compact">🗜 Compactar</button>
+            <button id="stopBtn" disabled data-i18n="stop_pi">Parar pi</button>
+            <button id="galleryBtn" data-i18n="gallery" disabled>🖼️ Ver média</button>
+          </div>
+          <!-- the tokens and the context window of THIS session: numbers about the
+               session, so they live with the session's own verbs, not down in the
+               model block (asked 2025-11-26). Hidden with the model block while pi
+               is stopped: a stale count of a dead session is a number that lies. -->
+          <div id="stats"></div>
+        </section>
+        <section>
+          <!-- the words and the count are separate nodes: data-i18n writes textContent,
+               so a count baked into this h2 would be wiped by the next language swap -->
+          <h2><span data-i18n="sessions_here">Sessões neste diretório</span><span id="sessCount"></span></h2>
+          <!-- WHICH directory this list actually is: the name here (plain, not bold —
+               the heading is the thing that names the group), the whole path in the
+               tooltip, because a name alone can be ambiguous and the path is the fact -->
+          <div id="hereDir"></div>
+          <button id="newSessBtn" class="primary block" data-i18n="new_session">➕ Sessão nova aqui</button>
+          <div id="sessionList"><em style="color:var(--muted)">—</em></div>
+        </section>
+        <section>
+          <h2 data-i18n="dirs">Diretórios</h2>
+          <div class="pathrow">
+            <!-- a text field with no name of its own is an unlabelled control: the caption
+                 above names the GROUP, not the box, so the box carries its own name -->
+            <input id="pathInput" type="text" spellcheck="false" data-i18n-tt="path_hint" aria-label="Directory path">
+            <button id="goBtn" data-i18n="go">Ir</button>
+          </div>
+          <div id="dirList"></div>
+          <div class="actions" style="margin-top:8px">
+            <button id="newDirBtn" data-i18n="new_folder">📁＋ Nova pasta</button>
+          </div>
+        </section>
+      </div>
+    </div>
+    <div class="group" id="grpOptions">
+      <button class="ghead" id="grpOptionsHead" aria-expanded="true" aria-controls="grpOptionsBody">
+        <i class="gdisc" aria-hidden="true"></i><span data-i18n="grp_options">Opções</span>
+      </button>
+      <div class="gbody" id="grpOptionsBody">
+        <section id="modelSection" style="display:none">
+          <h2 data-i18n="model">Modelo</h2>
+          <select id="modelSel"></select>
+          <h2 data-i18n="reasoning">Raciocínio</h2>
+          <select id="thinkSel" disabled></select>
+        </section>
+        <section>
+          <h2 data-i18n="interface">Interface</h2>
+          <!-- a caption with no control of its own is an unlabelled form field (Chrome
+               prints it as an a11y issue: the <select> had NO accessible name). `for`
+               makes it the select's name AND lets a tap on the words open the picker. -->
+          <label class="opt" for="enterMode"><span data-i18n="enter_mode">Enter key</span></label>
+          <select id="enterMode">
+            <option value="nl" data-i18n="enter_nl">Enter = new line (send: Ctrl+Enter)</option>
+            <option value="send" data-i18n="enter_send">Enter sends (Shift+Enter = new line)</option>
+          </select>
+          <label class="opt"><input type="checkbox" id="keepThink"> <span data-i18n="keep_reasoning">💭 raciocínio sempre visível</span></label>
+          <label class="opt"><input type="checkbox" id="notifyDone"> <span data-i18n="notify_done">🔔 som e vibração no fim da resposta</span></label>
+          <!-- the ☀ row is hidden when the browser has no Wake Lock API; the dot after the
+               label means a lock is being held RIGHT NOW, not that the option is on -->
+          <label class="opt" id="wakeRow"><input type="checkbox" id="wakeChk" data-i18n-tt="wake_tt" aria-label="screen lock"> <span data-i18n="wake_hold">☀ keep the screen awake while pi answers</span></label>
+          <label class="opt" id="pushRow" hidden><input type="checkbox" id="pushChk" data-i18n-tt="push_tt" aria-label="push"> <span data-i18n="push_opt">↗ push when pi answers</span></label>
+          <select id="langSel" style="margin-top:6px"></select>
+        </section>
+      </div>
+    </div>
+  </aside>
+  <div id="scrim"></div>
+  <button id="closeMenu" data-i18n-tt="close_menu" aria-label="close menu">✕</button>
+
+  <main>
+    <div id="dropZone"><div class="dzmsg">📎 <span data-i18n="drop_files">Arraste imagens para as enviar ao pi</span></div></div>
+    <button id="fabTop" class="fab" data-i18n-tt="title_top" title="Ir para o topo" style="display:none" aria-label="topo">↑</button>
+    <!-- the same feature's second trigger: on a phone the header has no room, so
+         the rail gets a third FAB (top:50%, between #fabTop at 12px and
+         #fabBottom at bottom:100% of #composer — the three anchors never
+         collide). Its glyph is an inline SVG in currentColor, never an emoji:
+         inside a button the geometry rules of the icon masters apply too. The
+         viewBox is NOT the artwork's box: its centre is the ink's optical
+         centre (the length-weighted centroid of the strokes), which for this
+         bubble sits ~1px ABOVE the path's bbox centre — the long top edge carries
+         most of the stroke. Box-centred, the mass sat ~0.8px low in the circle.
+         The box still contains the ink plus its round caps (21 units around a
+         17.8x14.8 ink).
+         The INSIDE is «u –»: the letter is the user's own turn (utilizador) and the
+         short dash is the line of it, so the bubble says «my messages» instead of just
+         «a message». Measured, not guessed:
+         * the mark's stroke is **1.5, not the bubble's 1.8** — at 1.8 the U's counter is
+           only 4−1.8 = 2.2u and the mark merges into a blob at 20px (the first draft,
+           1.8u stems 3u apart, left an ink gap of 0.2u ≈ 0.19px between the U's right
+           stem and the dash: two strokes touching, not a letter and a dash);
+         * the letter is **rectilinear** (`|_|` — stems at x 7.5 and 11, a flat base at
+           y 12, top at y 8, **3.5u wide and 4u tall**): the bubble is a rectangle with a
+           pointed tail, so a curved U was the only curve in the whole glyph, and a curve
+           needs more pixels to read than a straight stem does at 20px. The width/height
+           ratio is the whole argument: 4.5u wide over 4u tall (1.12) read as «muito larga
+           para a altura» (the user, 2025-11-21), 3.5/4 = 0.88 reads as a letter. The 3.5u
+           is also the floor: the clear space inside the letter is width − stroke = 2.0u,
+           and at 3u it is 1.5u ≈ 1.4px, which collapses. A taller letter (3.5 × 4.5) is
+           the most letter-like proportion of all but its ink comes within **0.85u** of the
+           bubble's top border — under the 1u daylight floor, rejected;
+         * the mark's ink spans x 6.75..11.75 and y 7.25..12.75 (half stroke 0.75), centred
+           in the body, whose interior opens x 4.9..19.1 and y 5.9..14.1: **1.85u of
+           daylight left and right, 1.35u above and below**; the dash runs x 13.5..16.5
+           (y 10), so there is exactly **1.0u between the letter's stem ink and the dash's
+           round cap**, and the whole mark's ink box (6.75..17.25) is centred on the body's
+           own centre (12) — never on the glyph's ink box, the same rule as the mark in the
+           header's bulk glyph. The three numbers are one equation: with the letter at a,
+           width w and the dash path p..p+L, symmetry needs **2a + w + L = 21.5**, the gap
+           needs p = a + w + 2.5, and daylight on each side is a − 5.65. (That equation is
+           what caught the wide version's comment claiming 1.85u on both sides: at 4.5u the
+           ink ran to x 17.75, so it was 1.85 left / 1.35 right and the ink centre 12.25.)
+         * every coordinate is on the half-unit grid, and the joins stay **round** like the
+           rest of the glyph (a miter corner at 1.5 stroke pokes 0.75u out of the box and
+           reads as a burr, measured in the variant sheet);
+         * the `viewBox` y-origin is a phase token, not a centring knob: the chip's is
+           `0.5` and the FAB's `-0.55` (was `1` and `-0.05`), which moves the artwork by
+           exactly 0.5u and puts every horizontal stroke centre at a half-unit offset FROM
+           THE ORIGIN — with an odd stroke width, an integer-centred 1.5u/1.8u line splits
+           across two device pixels. Measured with tools/pixel_phase.mjs at DPR 1 on the
+           chip: its horizontals are now fully lit («cada aresta tem um px totalmente
+           aceso»), one vertical stays at 0.81 because the bubble's sides (x 4/20) and the
+           letter's stems (x 7.5/13.5) sit on different grids and no single x-origin can
+           serve both. Moving the origin by 0.5 keeps the ink centring the composer scenario
+           guards (measured 0.46px off the circle's centre, limit 1.2).
+         * the mark's ink centroid sits at (11.2, 10.5) in glyph units. The composer
+           scenario measures the whole glyph at ink off (−0.27, −0.01)px from the circle's
+           centre with margin 2.38 — the other two letters measured (−0.18, −0.05) (curved)
+           and (−0.16, +0.01) (wide), so the centring moves by tenths of a pixel when the
+           letter is re-proportioned.
+         The artwork this went through is recorded above (the single dash, the curved
+         letter, the 4.5u rectilinear one) — the shipped markup is the record now: the
+         trial backups were discarded when the design settled, as agreed. Only the
+         phase change of the same day is still backed up, in
+         tools/glyph_backups/nav-2025-11-21-antes-da-fase.svg. -->
+    <button id="navFab" class="fab" data-i18n-tt="nav_tt" aria-label="Jump between the messages you sent"><svg viewBox="1.5 -0.55 21 21" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10h-6.5L12 18l-1.5-3H4z"/><g stroke-width="1.5"><path d="M7.5 8v4h3.5V8"/><path d="M13.5 10h3"/></g></svg></button>
+    <div id="chat"></div>
+    <div id="attachBox" style="display:none"></div>
+    <div id="composer">
+      <div id="acBox" data-i18n-tt="ac_hint"></div>
+      <!-- one frame that HOLDS the two buttons on the row under the text, but
+           never under the text itself: #input stays a real textarea in its own
+           flex column, so its scrollbar lands to the left of the send icon
+           (the WhatsApp layout the user pointed at). -->
+      <div id="field">
+        <button id="attachBtn" data-i18n-tt="attach_hint" title="Attach image" aria-label="attach image"><svg viewBox="0 0 23.4 23.4" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+        <!-- the placeholder only LABELS the field and is deliberately one line long
+           (the field hugs it); the Enter chord lives in the tooltip + aria-label via
+           data-i18n-tt, whose key follows the Enter-mode switch (setHintKeys) -->
+      <textarea id="input" rows="1" data-i18n-ph="input_placeholder" data-i18n-tt="input_hint" placeholder="Type your prompt" disabled></textarea>
+        <!-- icon-only: the three states (send / redirect / stop) are glyphs, the
+             words live in the tooltip, and only the matching <svg> shows (see
+             updateSendBtn + the [data-state] rules in app.css). The viewBox of
+             each glyph is NOT the artwork's box: its centre is the ink's optical
+             centre (length-weighted centroid of the strokes), because these two
+             glyphs run corner-to-corner on a diagonal — bbox-centred, the plane's
+             mass sat 5px high-right of the circle and read as off-centre. The
+             scenario measures the centroid in the real button and fails past 1.2px,
+             and the viewBox must still contain the ink plus its stroke caps. -->
+        <button id="sendBtn" class="primary" disabled data-state="send" title="Send" aria-label="Send"><svg class="ic-send" viewBox="0.6 -1.8 25 25" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 15 20.5 10.8 14.2 2 12Z"/><path d="M22 2 10.8 14.2"/></svg><svg class="ic-steer" viewBox="0.2 -0.6 23 23" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5v5a4.5 4.5 0 0 0 4.5 4.5h13"/><path d="M16.2 8.7 20.5 13l-4.3 4.3"/></svg><svg class="ic-stop" viewBox="1 1 22 22" width="20" height="20" fill="currentColor" stroke="none" aria-hidden="true"><rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/></svg></button>
+      </div>
+      <input type="file" id="filePick" accept="image/*" multiple hidden>
+      <button id="fabBottom" class="fab" data-i18n-tt="title_bottom" title="Ir para o fim (retoma o auto-scroll)" style="display:none" aria-label="fim">↓</button>
+    </div>
+  </main>
+</div>
+
+<!-- The jump list is a MODAL: ONE backdrop that dims the page (and is therefore
+     the outside click), with the list vertically centred in it. The backdrop and
+     the list fade in together; the trigger that opened it fades out (see the
+     body:has(#navBack.show) rules in app.css). Built from the chat on every
+     change, never cached. -->
+<div id="navBack">
+  <div id="navPop"></div>
+</div>
+
+<div id="lightbox">
+  <button id="lbClose" data-i18n-tt="lb_close" aria-label="close image">✕</button>
+  <button id="lbPrev" data-i18n-tt="lb_prev" aria-label="previous image">‹</button>
+  <button id="lbNext" data-i18n-tt="lb_next" aria-label="next image">›</button>
+  <div id="lbTrack"></div>
+  <a id="lbCtx" href="#"></a>
+  <a id="lbOpen" href="#" target="_blank" rel="noopener" data-i18n="lb_open">abrir imagem em janela própria</a>
+  <button id="lbDel" hidden data-i18n-tt="lb_delete"><svg viewBox="3 3.6 18 17" width="18" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.6h6V7M6.2 7l.9 12.6h9.8l.9-12.6M10 10.6v6M14 10.6v6"/></svg></button>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

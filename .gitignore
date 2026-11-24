@@ -1,0 +1,6 @@
+webpi.log
+webpi.pid
+config.json
+__pycache__/
+*.pyc
+old_logs/

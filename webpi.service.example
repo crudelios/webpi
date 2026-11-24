@@ -1,0 +1,22 @@
+# Linux: run webpi as a USER service (no root!) — copy to
+#   ~/.config/systemd/user/webpi.service
+# and adjust the two paths below to your checkout.
+#
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now webpi
+#   loginctl enable-linger $USER    # start at BOOT, even without a login
+#
+# Logs: journalctl --user -u webpi -f   (webpi.log/old_logs stay unused)
+[Unit]
+Description=webpi — browser UI for the pi coding agent
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/webpi
+ExecStart=%h/webpi/webpi.sh run
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

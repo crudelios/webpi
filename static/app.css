@@ -1,0 +1,1210 @@
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --border: #2a2f3a;
+    --text: #d8dee9; --muted: #7b8496; --glyph: #a6aebc; --think-ink: #93a4bd;
+    --accent: #5aa2f7; --accent2: #388a4e;
+    --amber: #d9a441; --danger: #e05b5b; --user: #22334d; --tool: #2b2436;
+    --thumb: #3a4252; --thumb-hi: #4b5568;
+  }
+  * { box-sizing: border-box; }
+  /* Scrollbars. The classic Windows/Chromium bars (opaque light gray) fight
+     the dark design; the IE-era -ms-scrollbar-*- colors are long dead.
+     Today there is a STANDARD door — scrollbar-color/scrollbar-width
+     (Chromium ≥121, Firefox) — and the -webkit- pseudo-elements stay as the
+     fallback for older Chromium. Declaring both is safe: where the standard
+     applies, Chromium ignores the pseudo-elements (they never double up).
+     The thumb rides over a transparent track, inset by a transparent border
+     (background-clip: content-box) so it reads as a pill, not a slash. */
+  * { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 7px;
+    border: 2px solid transparent; background-clip: content-box; min-height: 40px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--thumb-hi);
+    background-clip: content-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 30;
+    padding-top: calc(8px + env(safe-area-inset-top));
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  /* the status is a flex row so its text span can be capped (see the desktop
+     media query below): the dot stays put and only the model name ellipsizes. */
+  header .status { font-size: 12px; color: var(--muted); margin-left: auto;
+    text-align: right; display: flex; align-items: center; }
+  header .status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); margin-right: 4px; }
+  /* the header's view-control glyph, the last of the header's CONTROLS: on desktop the
+     order is «este ícone · pi ativo <modelo>» (the nav chip left the group on 2025-11-21,
+     it is centered on the window now — see the #navBtn note). The icon carries the row's
+     one auto margin; on the phone tier the chip is hidden, so the same DOM order leaves
+     the glyph right after the title, where the thumb always reached it. Measured at 1200/390/320px
+     with a realistic and a pathological model name: no overlap, no right overflow, no
+     horizontal scroll, and the header's height / the status width identical to the
+     baseline. On a mouse the menu also opens on hover (see wireBulkBtn — gated on
+     pointerType, never on a media query). Same language as the bubble kebab: a small
+     glyph, a generous invisible target on touch, and the focus hint written out because
+     #bulkBtn out-specifies button:focus-visible (without this a Tab paints nothing). */
+  .hbwrap { position: relative; display: inline-flex; }
+  /* the icon is the LAST of the header's controls, and that must not depend on the nav
+     chip being raised: the chip carries margin-left:auto only when it is on, so with a
+     chat that has nothing jumpable the icon would fall back to the title's side (it
+     did — a 1200px screenshot with no chip showed it at x 68). So the group has its own
+     auto margin on the desktop tier, turned off when the chip is on: ONE auto margin in
+     the row, either way (the same rule the .status carries).
+     The phone tier is deliberately left out: with no chip and a narrow row, the thumb
+     reaches the title's side, and that is where the icon has always been. */
+  @media (min-width: 761px) {
+    /* The nav chip is centered on the WINDOW and is no longer a flex item (see
+       #navBtn), so the right-hand group is «este ícone · status» whatever the chip
+       says, and the icon carries the row's ONE auto margin. (Two auto margins in
+       one flex row SPLIT the free space — the trap the old chip-in-flow design had
+       to negotiate with :has(); with the chip out of the row there is nothing left
+       to negotiate.) The phone tier is left out on purpose: with no chip in the row
+       there, the icon stays on the title's side, where the thumb reached it.
+       --navchip is the chip's own width — the ARTWORK (21px) plus the 7px gap plus the
+       label, measured through the real producer: 176px for «As minhas mensagens» (pt),
+       126px for «My messages» (en), so the token is 180px — and the cap below is ONLY a
+       collision guard: the status may
+       never walk into the centered chip, so its box stops at the chip's right edge
+       plus the icon's room (icon 31 + two 8px gaps + the 12px right padding + a
+       little air = 60px). A realistic status («pi ativo · claude-sonnet-4-5» ≈ 205px
+       with the icon) is far under it at every desktop width; the ellipsis only
+       bites for an absurdly long model id, and the full text stays reachable via
+       the title the JS puts on it. */
+    header { --navchip: 180px; }
+    header #bulkWrap { margin-left: auto; }
+    header .status { margin-left: 0;
+      max-width: calc(50vw - var(--navchip) / 2 - 60px); }
+    header .status #statusText { min-width: 0; overflow: hidden;
+      text-overflow: ellipsis; white-space: nowrap; }
+  }
+  /* The box must stay SHORTER than the tallest thing already in the header — the
+     h1's 23.2px line box — or it grows the bar: a 24px box made the header 40 ->
+     41px at 1200px (measured), and the 26px version before it made it 45px. The
+     glyph is 20px; the border is transparent (it is the focus hint's track) and the
+     touch target grows with the halo below, never with the box.
+     --glyph, not --muted: a 1.7u stroke at 20px in --muted measured 4.4:1 against the
+     header band and the user asked for it lighter on desktop. --glyph (#a6aebc) is one
+     step up — 5.6:1 — and still a step below --text (7.3:1), which stays the hover/
+     open state so «where am I» keeps meaning something. */
+  #bulkBtn { background: none; border: 1px solid transparent; color: var(--glyph);
+    padding: 0 5px; border-radius: 6px; display: inline-flex; align-items: center; line-height: 0; }
+  #bulkBtn:hover, #bulkBtn.open { color: var(--text); background: rgba(255,255,255,.07); }
+  #bulkBtn:focus-visible { border-color: var(--thumb-hi); }
+  /* the artwork is offset by a sub-pixel from JS (snapLiveBoxes) to land on the device grid;
+     `relative` keeps that inside the button — the button and the header's group never move,
+     and the svg is already a flex item here, so an offset costs nothing else. NEVER a
+     transform: a composited offset is not snapped to whole device pixels (the nav popup's
+     hairline), which is the very thing this is fixing. */
+  #bulkBtn svg { position: relative; }
+  @media (hover: none) {
+    #bulkBtn::before { content: ''; position: absolute; top: -14px; bottom: -14px; left: -12px; right: -12px; }
+  }
+  /* the menu hangs under the glyph; JS clamps its left offset into the window (a
+     right-anchored menu on a glyph at x≈111 would run off the LEFT edge of a phone,
+     a left-anchored one off the right at 320px). */
+  /* the CLOSED menu is anchored by its right edge (extending left): content that
+     overflows the left edge is not scrollable in a left-to-right page, while the
+     same box anchored left hung 27px off a 320px window and gave the whole page a
+     horizontal scrollbar nobody asked for. openBulkMenu() replaces this with a
+     clamped inline left/right when it opens. */
+  #bulkMenu { right: 0; left: auto; top: calc(100% + 6px); min-width: 236px;
+    /* ONE height token for the head and the verbs (the nav popup's rule): a caption
+       strip shorter than the rows under it reads as a label that lost its box, and a
+       single token is what stops a media query making the head shorter than a row
+       again (the rows grow to 44px on touch — so does the head) */
+    --rowh: 40px; }
+  #bulkMenu .khead { display: flex; align-items: center; min-height: var(--rowh);
+    padding: 2px 11px; color: var(--muted); font-size: 11.5px; }
+  /* the verbs: one flex row with everything on the SAME vertical axis. A block row
+     would still LOOK centred (a <button> centres its own content by UA behaviour) but
+     its children sit on the text BASELINE — the triangle ends up 4.1px above / 2.9px
+     below the words, which is what the axis guard in the bulk scenario catches */
+  #bulkMenu button.brow { display: flex; align-items: center; gap: 8px;
+    min-height: var(--rowh); padding: 4px 11px; }
+  /* the disclosure mark: inline SVG (see app.js), sized and coloured to be THE
+     bubble's own marker. Measured from pixels at DPR 3, not guessed: Chrome draws a
+     summary marker of 8.67x7.33 CSS px (open/down) and 7.33x8.33 (closed/right) at
+     these font sizes, in the SUMMARY'S own colour — --muted on a tool card,
+     --think-ink (#93a4bd) on a reasoning bubble. The front triangle is therefore 8x7
+     (integers, on the grid) and the colour is ONE token shared by the bubble and the
+     mark, so they cannot drift; the bulk scenario asserts the mark's colour against the
+     computed colour of the live bubbles in the page (never a literal) — which is what
+     caught the --text I had assumed from a mislabelled probe fixture.
+     The back copy is an OUTLINE offset by 2px: exactly 1px of its ink shows and 1px of
+     daylight separates it from the front — the same depth as the header's balloon
+     glyph. Two filled shapes could never do that: their ink lands adjacent, and it
+     reads as one fat triangle (that was the first attempt). */
+  #bulkMenu .disc { flex: 0 0 auto; display: block; }
+  #bulkMenu .brow.fam-tool .disc  { color: var(--muted); }      /* = a tool summary's own colour */
+  #bulkMenu .brow.fam-think .disc { color: var(--think-ink); }  /* = a reasoning bubble's own, ONE token */
+  #bulkMenu .brow .ic { flex: 0 0 auto; }   /* the family glyph: never squeezed by the label */
+  @media (hover: none) { #bulkMenu { font-size: 13.5px; --rowh: 44px; } }
+  header .status.on .dot { background: var(--accent2); }
+  #menuBtn { display: none; background: none; border: 1px solid var(--border); color: var(--text);
+    font-size: 18px; border-radius: 8px; padding: 4px 10px; }
+
+  #layout { flex: 1; display: flex; min-height: 0; position: relative; }
+  aside {
+    width: 320px; min-width: 320px; background: var(--panel); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    /* x hidden (the entries break their own words, never the panel), y scroll:
+       the four sections are frequently taller than the window, and clipping
+       them made the Interface section — language, options — unreachable on
+       short screens */
+    overflow: hidden auto;
+  }
+  aside section { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
+  /* The sidebar's two big groups. The header IS the toggle, and ONE rule carries the look
+     and the state: the chevron and the hiding both hang off aria-expanded, so what you see
+     and what an assistive tech announces cannot drift apart. Collapse is INSTANT — the chat's
+     roll (slideBody) animates a height, and these bodies hold the sidebar's scrollers;
+     animating a scroller's box is how a quiet toggle summons a scroll jump.
+     --growh is one token for the header's height (40 here, 44 under `hover: none`, the
+     navPop/bulkMenu rule: a caption strip shorter than the rows under it reads as a label
+     that lost its box). The chevron is drawn from border-widths per orientation — never a
+     rotate(), never an emoji, no image — at the sizes of the bubble marker the app already
+     draws (open ▾ ~8x7, shut ▸ ~7x8). The focus hint is the generic control rule's: this box
+     keeps only a bottom border, so focus lightens the hairline it already has. */
+  .group { --growh: 40px; }
+  .ghead {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    min-height: var(--growh); padding: 0 12px; border-radius: 0;
+    background: var(--panel); border: 0; border-bottom: 1px solid var(--border);
+    font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); cursor: pointer;
+  }
+  .ghead:hover, .ghead[aria-expanded="true"] { color: var(--text); }
+  .ghead .gdisc { flex: 0 0 auto; width: 0; height: 0; border-style: solid; }
+  .ghead[aria-expanded="true"] .gdisc {
+    border-width: 7px 4px 0 4px; border-color: currentColor transparent transparent transparent; }
+  .ghead[aria-expanded="false"] .gdisc {
+    border-width: 4px 0 4px 7px; border-color: transparent transparent transparent currentColor; }
+  .ghead[aria-expanded="false"] + .gbody:not(.rolling) { display: none; }
+  /* The roll of a group (see rollGroup in app.js): `aria-expanded` is still the only state, so
+     a CLOSING body would vanish on the frame of the press. `.rolling` is the transient state
+     JS owns for the ~200ms of the roll: it keeps the box displayed and CLIPS it, and clipping
+     is what makes it safe to animate a box that contains the sidebar's scrollers — the lists
+     inside keep their own scrollTop, only the box moves. The inline height and this class both
+     come off at the end, so an open group is sized by CSS again and grows with its content. */
+  .gbody.rolling { overflow: hidden; }
+  /* the group's own header hairline closes the last section: two hairlines stacked (the
+     section's and the header's) read as one thick line, not as a closed group */
+  .group > .gbody > section:last-child { border-bottom: 0; }
+  .pathrow { display: flex; gap: 6px; }
+  .pathrow input { flex: 1; }
+  input, textarea, button, select {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; font: inherit;
+    /* the focus hint fades in AND out; declaring it on the base rule is what
+       lets the un-focus fade too (a transition inside :focus only animates one
+       way) */
+    transition: border-color .12s ease;
+  }
+  /* ONE focus recipe for every control in the app (the composer's #field uses
+     the same token): the border the control already has, one step lighter, SAME
+     thickness — the ring version was dropped as unjustified thickness. Never the
+     browser's own white outline. Text fields and selects answer to :focus
+     («this is the box I am typing in» must hold for a mouse click too); buttons
+     answer to :focus-visible, so a click does not leave a hint behind. */
+  input:focus, select:focus, textarea:focus, button:focus-visible {
+    outline: none; border-color: var(--thumb-hi);
+  }
+  /* Filled buttons keep their own edge colour by rule (button.primary is more
+     specific than the rule above; #sendBtn.amber/.danger even more so), so they
+     need the hint written out — otherwise a Tab landing on «New session here» or
+     on the send icon would show nothing at all. */
+  button.primary:focus-visible, #sendBtn:focus-visible { border-color: var(--thumb-hi); }
+  input, select { padding: 7px 9px; }
+  select { width: 100%; margin-bottom: 6px; }
+  button { padding: 7px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  /* a section-wide primary action (e.g. «new session» above the list) */
+  button.block { display: block; width: 100%; }
+  #newSessBtn { margin-bottom: 6px; }
+  button.amber { color: var(--amber); border-color: var(--amber); }
+  button.danger { color: var(--danger); }
+  button.idle { opacity: .45; }
+  button:disabled { opacity: .45; cursor: default; }
+  #dirList, #sessionList { overflow-y: auto; max-height: 26vh; }
+  .entry { padding: 7px 8px; border-radius: 8px; cursor: pointer; word-break: break-all; position: relative; }
+  /* The session the bridge is RUNNING gets a small emphasis: an accent hairline
+     (an inset box-shadow — a border-width would shift the label a pixel) and a
+     soft accent wash. Declared BEFORE the :hover rule on purpose: both are
+     (0,2,0), so the later one wins, which is exactly the order we want — hovering
+     the active row must never be a step DOWN, it just becomes the ordinary hover
+     chip. No text change at all (no bold, no bigger font): a row that changes
+     width when it becomes active re-wraps names in a list the reader is scanning.
+     The row also says it out loud (aria-current + a translated title), because a
+     hairline is not a name. */
+  .entry.live { box-shadow: inset 2px 0 0 var(--accent); background: rgba(90, 162, 247, .10); }
+  .entry:hover, .entry.sel { background: var(--panel2); }
+  /* …and the active row hovered is a step UP from its own wash, never down: the
+     accent wash (.10) is brighter than --panel2, so the plain hover chip would
+     have made the pointer darken the one row the reader is about to click. */
+  .entry.live:hover { background: rgba(90, 162, 247, .17); }
+  .entry .sub { font-size: 12px; color: var(--muted); display: block; }
+  /* one line per name: a long title is cut with an ellipsis, never wrapped. A wrapped
+     name re-wraps the rows the reader is scanning (the measured complaint was «…pus /
+     hun h» — a name in pieces) and makes the list a different height per row. It is a
+     BLOCK so the box is the row's text column, which already keeps clear of the trash
+     button (.entry.hassel has 32px of right padding). */
+  .entry .nm { font-size: 13px; display: block;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* session rows carry a trash button (the text keeps clear of it). Touch has
+     no hover, so there the button sits dimmed instead of hidden — same rule
+     as the bubble kebab. Arming it covers the WHOLE row: a confirming tap can
+     never slip sideways into «open this session». */
+  .entry.hassel { padding-right: 32px; }
+  .entry .del { position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+    border: 0; background: none; color: var(--muted); font-size: 14px; line-height: 1;
+    padding: 5px 7px; border-radius: 6px; opacity: 0; transition: opacity .15s; }
+  .entry:hover .del { opacity: .65; }
+  .entry .del:hover { opacity: 1; background: rgba(255,255,255,.07); }
+  @media (hover: none) { .entry .del { opacity: .4; } }
+  .entry .del.armed { left: 3px; right: 3px; opacity: 1; text-align: left;
+    color: var(--danger); background: var(--panel2); border: 1px solid var(--danger);
+    padding: 6px 8px; font-size: 12px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; word-break: normal; }
+  aside .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  #stats { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  /* the WORD of each number line is chrome: the app's ONE bold step (600, never the UA's 700);
+     the number next to it keeps the plain weight, or the line reads as a shout */
+  #stats .slbl { font-weight: 600; }
+
+  main { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+    /* the FAB rail's vertical anchor: the chat's centre inside main, kept fresh
+       by syncFabAnchor() in app.js (the composer takes the bottom of main, so
+       50% of main is half a composer too low for the middle FAB). */
+    --nav-top: 50%; }
+  .fab {
+    position: absolute; right: 14px; z-index: 15; width: 42px; height: 42px;
+    border-radius: 50%; font-size: 19px; line-height: 1;
+    background: rgba(23, 26, 33, .72); color: var(--text); border: 1px solid var(--border);
+    opacity: .72; backdrop-filter: blur(3px); padding: 0;
+  }
+  .fab:hover, .fab:active { opacity: .95; }
+  #fabTop { top: 12px; }
+  #closeMenu { display: none; }   /* only the mobile media query shows it */
+  @media (min-width: 761px) and (max-height: 620px) {
+    #composer textarea { --grow-max-lines: 3; }   /* low-height screens */
+  }
+  /* padding-top: ZERO — the scroll port must start flush with the first
+     bubble, or scrolled text peeks between the sticky bar (pinned at 0)
+     and the container's top padding, and «simulating» that strip was the
+     old design's whole source of complexity. The visual breathing room at
+     rest comes from a margin on the first bubble instead. */
+  #chat { flex: 1; overflow-y: auto; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+  #chat > :first-child { margin-top: 12px; }
+  .msg { max-width: 80%; min-width: min(260px, 100%); border-radius: var(--radius, 10px); word-wrap: break-word;
+  overflow-wrap: anywhere; position: relative; --fade: var(--panel2);
+  /* the two magic constants of the sticky anatomy, named so they can be
+     retuned globally without praying: the corner radius and the veil band
+     (which must stay <= body top padding and > radius/2 for the release
+     margin math to hold) */
+  --radius: 10px; --veil: 12px;
+  /* the chrome that snaps between the open and the shut look: the JS slide
+     reads these, so CSS and animation can never drift apart.
+     --padb is deliberately small (2, not the 12 the eye sees): the sticky
+     release clamp counts details' bottom padding, so 10 of those 12px ride
+     as a margin on the last .dbody child instead (see the :last-child rule)
+     — at rest the look is identical, but the pinned bar releases 10px
+     earlier and no half-faded content strip survives under its veil. */
+  --padb: 2px; --sumpb-open: 4px; --sumpb-shut: 9px; --dbmt: -6px; }
+  /* Sticky headers: while a tall bubble scrolls past, its top (who speaks /
+     tool summary / reasoning) stays pinned at the chat top and releases when
+     the bubble bottom passes. Short bubbles are unaffected by construction.
+
+     The bubble has NO padding — children carry it — so the header bar spans
+     the full bubble width and IS its rounded top: no negative margins, no
+     gap strips, no corner patches. Body text is inset 12px, deeper than the
+     10px corner curves, so it can never peek through a pinned header. */
+  .msg > .who,
+  .msg > details > summary {
+    position: sticky; top: 10px; z-index: 2;
+    padding: 9px 12px var(--sumpb-open);
+    /* Release the sticky at the bubble's corner curve. The clamp box
+       differs per browser: Firefox counts this bottom margin 1:1 (tail =
+       10 = the corner top), Chromium also folds in details' bottom
+       padding — so --padb was cut to 2px and the other 10 moved to a
+       margin on the last body child: the tail is 12px in both (= the
+       veil), never 22, and the last glyph rows slide under the bar
+       instead of parking half-visible under it. The label gap stays
+       identical via the -6px compensation below. */
+    margin-bottom: var(--radius);
+  }
+  /* Plate 1 (behind everything in the bar): page-coloured, spans the bar
+     plus a 10px tab above it. Covers the gap where scrolled text used to
+     peek AND the corner notches — what shows through the rounded corners
+     below is now page background, never another bubble's body. */
+  .msg > .who::before,
+  .msg > details > summary::before {
+    content: ''; position: absolute; z-index: -1;
+    /* PAINT ONLY, never a target. A pseudo-element's click is attributed to the element
+       it belongs to, and this plate spans the FULL list width (the ext vars) — so while
+       it had hit testing, a click in the gutter beside an OPEN bubble was a click on its
+       own `summary`: the capture handler toggled it and the cursor went to a hand over
+       the empty margin (reported 2025-11-21). It only happened on expanded bubbles
+       because the closed ones hide this plate (`display: none` further down) — which is
+       also why collapsing worked from there and expanding did not. The ::after plate has
+       always been pointer-events: none for the same reason. */
+    pointer-events: none;
+    top: calc(-1 * var(--radius)); height: calc(100% + var(--radius) + var(--veil));
+    /* --extL/--extR (kept fresh by msgRO in app.js): how far this bubble
+       sits from the list edges (measured INSIDE the scrollbar — measuring
+       to the border box would overshoot it and the plate itself would
+       summon a horizontal scrollbar). The plate spans the full list width
+       so a bubble aligned the other way cannot sneak past the pinned
+       header through the side gutter. Only page colours live here: at
+       rest the plate is invisible; the wash under it dissolves foreign
+       bubbles in the gutter, while the bubble-colour veil stays on the
+       panel (::after), bubble-width, hidden at rest by body padding. */
+    left: calc(-1 * var(--extL, 0px));
+    right: calc(-1 * var(--extR, 0px));
+    background:
+      linear-gradient(var(--bg), transparent) left bottom / var(--extL, 0px) var(--veil) no-repeat,
+      linear-gradient(var(--bg), transparent) right bottom / var(--extR, 0px) var(--veil) no-repeat,
+      linear-gradient(var(--bg), var(--bg)) left top / 100% calc(100% - var(--veil)) no-repeat;
+  }
+  /* Plate 2 (still below the label text, z -1 keeps both under it): the
+     real bubble top — solid bubble colour (--fade) with true 10px corner
+     radius, sized to the bar exactly; plus the 12px fade veil hanging
+     below it, over transparent so scrolling text shows and dissolves. */
+  .msg > .who::after,
+  .msg > details > summary::after {
+    content: ''; position: absolute; left: 0; right: 0; top: 0;
+    height: calc(100% + var(--veil)); border-radius: var(--radius) var(--radius) 0 0;
+    pointer-events: none; z-index: -1;
+    background:
+      /* the veil is inset 12px (the text side padding): it always covers
+         the text that passes under, and never reaches the corner curves */
+      linear-gradient(to bottom, var(--fade), transparent) left 12px bottom / calc(100% - 24px) var(--veil) no-repeat,
+      /* the bar itself: solid bubble colour up to where the veil starts.
+         Drop this layer and an OPEN bubble's header paints page-coloured
+         (the plate behind it is --bg); a collapsed bubble is unaffected,
+         since its own background draws the whole thing. */
+      linear-gradient(var(--fade), var(--fade)) left top / 100% calc(100% - var(--veil)) no-repeat;
+  }
+  /* Body padding: top padding >= veil keeps the veil hidden at rest; the
+     spoken bubble uses a hand-tuned 3px because the veil is nearly
+     transparent that close to its top. The -6px margins pair with the
+     header's margin-bottom (= radius) and keep label->body gaps intact. */
+  .msg > .who + .md { padding: 3px 12px 12px; margin-top: -6px; }
+  .msg > details { padding-bottom: var(--padb); }
+  /* Everything but the summary lives in one wrapper (.dbody): a manual
+     open/close animates that single box (roll down / roll up) while the
+     summary stays put. Two traps decide the shape of this rule:
+     - a border-box can never be shorter than its own padding, so the box
+       that animates to height:0 must be padding-free: the 12px inset and the
+       -6px sibling rhythm sit on the CHILDREN, not on the wrapper;
+     - overflow:clip creates no scroll container (good: the sticky summary is
+       untouched) but also no formatting context, so the children's outer
+       margins escape the box (the pre's 4px reappeared under the bubble and
+       the roll-up stopped ~4px short) - display:flow-root closes the box and
+       makes the measured height exactly the resting height.
+     The wrapper's own margin-top (var(--dbmt), the pair of the header's
+     release margin) animates to 0 on the way shut, so the last frame of a
+     roll-up is byte-identical to the shut look: nothing snaps. */
+  .msg > details > .dbody {
+    display: flow-root; margin-top: var(--dbmt);
+    overflow: hidden; overflow: clip; }   /* clip where supported, hidden elsewhere */
+  .msg > details > .dbody > * { padding: var(--veil) 12px 0; }
+  .msg > details > .dbody > * + * { margin-top: var(--dbmt); }
+  .msg > details > .dbody > :first-child { margin-top: 0; }   /* the -6px lives on the wrapper */
+  /* The bubble's bottom breathing room is a MARGIN on the last painted
+     child, not details' padding: a padding would sit inside the sticky
+     clamp box (Chromium) and push the release 12px late, leaving a strip
+     of half-faded box tail under the pinned header («sobra um pouco da
+     parte de baixo da bolha»). As a margin the resting look is identical
+     (the box still ends 12px above the bubble bottom — the margin is
+     outside its background) and the slide costs nothing: the margin
+     rides inside .dbody's animated height. */
+  .msg > details > .dbody > :last-child { margin-bottom: 10px; }
+  /* :last-child misses a result box that is display:none (a tool still
+     running or interrupted): then the args box is the last thing painted */
+  .msg.tool:not(.hasres) .tbox.args { margin-bottom: 10px; }
+  /* collapsed: the bar IS the whole bubble — panel gets the full radius
+     and the veil is dropped (there is no body to fade into) */
+  .msg > details:not([open]) { padding-bottom: 0; }
+  .msg > details:not([open]) > summary { padding-bottom: var(--sumpb-shut); margin-bottom: 0; }
+  /* collapsed bubbles are always short — they can never stick, so the plate
+     and the panel are simply switched off: the bubble's own single rounded
+     background draws all four corners, with no second curve to seam */
+  .msg > details:not([open]) > summary::before,
+  .msg > details:not([open]) > summary::after { display: none; }
+  /* system/alert bubbles: short, with their own frame — no sticky bar, no
+     veil (it would darken their top border and text) */
+  .msg.system, .msg.warn { padding: 9px 12px; }
+  .msg.system > .who, .msg.warn > .who {
+    position: static; padding: 0 0 4px; border-radius: 0; background: transparent;
+    margin-bottom: 4px;   /* these bubbles never pin: keep the old label gap */
+  }
+  .msg.system > .who::before, .msg.system > .who::after,
+  .msg.warn > .who::before, .msg.warn > .who::after { display: none; }
+  /* the menu lives inside the header; while open, the whole header rises
+     above other bubbles' headers (a menu z-index only competes inside its
+     own header's stacking context) */
+  .msg:has(.kebab.open) > .who,
+  .msg:has(.kebab.open) > details > summary { z-index: 50; }
+  body:has(#sidebar.open) .msg:has(.kebab.open) > .who,
+  body:has(#sidebar.open) .msg:has(.kebab.open) > details > summary { z-index: 2; }
+  /* per-bubble ⋯ menu */
+  .msg .kebab { position: absolute; z-index: 2; top: calc(50% + 2px); transform: translateY(-50%); right: 5px; border: 0; background: none; color: var(--muted);
+    cursor: pointer; font-size: 14px; line-height: 1; padding: 3px 7px; border-radius: 6px; opacity: 0; transition: opacity .15s; }
+  .msg:hover .kebab, .msg .kebab.open { opacity: .75; }
+  @media (hover: none) { .msg .kebab { opacity: .4; } }   /* always there on mobile, just dimmed */
+  /* the glyph stays small, the TARGET does not: a bare 20x28px button is a coin
+     toss with a thumb, and every miss falls on the header (which toggles the
+     bubble instead). The invisible halo costs no layout. */
+  @media (hover: none) {
+    .msg .kebab::before { content: ''; position: absolute; top: -16px; bottom: -16px; left: -18px; right: -8px; }
+    .kmenu button { min-height: 44px; }
+    /* one token, both tiers (the harness cannot switch pointer tiers apart, so this pair is
+       asserted statically: the token must exist with BOTH values) */
+    .group { --growh: 44px; }
+    .kmenu { font-size: 13.5px; }
+  }
+  .msg .kebab:hover { background: rgba(255,255,255,.07); opacity: 1; }
+  /* the menu hangs inside .who/summary (it must ride the sticky header):
+     undo the label's uppercase + letter-spacing for its contents */
+  .kmenu { position: absolute; top: calc(100% + 2px); right: 5px; z-index: 30; min-width: 180px;
+    text-transform: none; letter-spacing: normal; font-style: normal; font-weight: normal;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 22px rgba(0,0,0,.5);
+    opacity: 0; transform: translateY(-4px); pointer-events: none; visibility: hidden;
+    transition: opacity .13s ease, transform .13s ease, visibility 0s linear .13s; }
+  .kmenu.show { opacity: 1; transform: none; pointer-events: auto; visibility: visible;
+    transition: opacity .13s ease, transform .13s ease, visibility 0s; }
+  .kmenu button { display: block; width: 100%; text-align: left; padding: 7px 11px; background: none; border: 0;
+    color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .kmenu button:hover { background: rgba(255,255,255,.07); }
+  .kmenu .kinfo { padding: 6px 11px 7px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; }
+  .msg.user { background: var(--user); --fade: var(--user); align-self: flex-end; }
+  .msg.user .md { white-space: normal; }
+  .msg.assistant { background: var(--panel2); }
+  .msg.tool { background: var(--tool); --fade: var(--tool); font-size: 13px; color: var(--muted); }
+  .msg.tool > details > .dbody > * { padding-top: 12px; }
+  .msg.tool .tstat { font-size: 12px; }
+  .msg.tool summary b { color: var(--text); }
+  .tdiff { margin-top: 4px; }
+  .tdiff pre { margin: 1px 0; padding: 2px 8px; border-radius: 4px; white-space: pre-wrap;
+    font: 12px/1.45 ui-monospace, monospace; color: var(--text); }
+  .tdiff pre.dadd { background: #12301f; }
+  .tdiff pre.ddel { background: #391b1b; }
+  .tdiff pre.dctx { background: none; color: var(--muted); }
+  .tdiff .dhead { font-size: 11px; color: var(--muted); margin: 6px 0 2px; text-transform: uppercase; }
+  .msg.system { background: transparent; --fade: transparent; border: 1px dashed var(--border); font-size: 13px; color: var(--muted); white-space: pre-wrap; }
+  .busy { color: var(--muted); font-size: 14px; padding: 4px 6px; animation: busyIn .25s ease; }
+  .busy .who { display: inline; margin: 0 6px 0 0; }
+  .busy .bdet { font-size: 12.5px; opacity: .8; }
+  .busy .dots span { animation: busyDot 1.2s infinite; opacity: .15; }
+  .busy .dots span:nth-child(2) { animation-delay: .2s; }
+  .busy .dots span:nth-child(3) { animation-delay: .4s; }
+  @keyframes busyDot { 30% { opacity: 1; } 60% { opacity: .15; } }
+  @keyframes busyIn { from { opacity: 0; transform: translateY(4px); } }
+  .msg.warn { background: #2d2416; --fade: #2d2416; border: 1px solid #5c4a26; color: var(--amber); font-size: 13px; white-space: pre-wrap; }
+  .msg.thinking { background: #141b28; --fade: #141b28; color: var(--think-ink); font-style: italic; font-size: 13px; }
+  .msg.thinking summary { cursor: pointer; text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
+  .msg.thinking .md { font-style: normal; }
+  .msg .who { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .msg details summary { cursor: pointer; }
+  .msg pre { margin: 4px 0 0; font-size: 12px; overflow-x: auto; white-space: pre-wrap; }
+
+  /* Tool output boxes are windows, not balloons. Uncapped, a long bash run or
+     a written file stretches the bubble for thousands of px, the page outgrows
+     the bottom pin, and the write's final swap (streamed JSON -> the real body)
+     moves the bottom ~2000px away in a single frame. Capped height + its own
+     scrollbar keeps the page steady and hands the reading to the user.
+     `overscroll-behavior: contain` is not decoration: without it a flick inside
+     the box scrolls the page too, and the page's scroll handler then reads that
+     as "user scrolled up" and drops the pin. */
+  /* one wrapper per box: the scrolling <pre> plus the fade overlay. The inset is
+     a MARGIN on the wrapper (the other .dbody children are inset by their own
+     padding, but a box needs a small inner padding for its text — flush against
+     the bubble edge it read as part of the bubble). */
+  /* the wrapper is the .dbody child now, so it must opt out of the generic
+     `padding: var(--veil) 12px 0` (it would land outside the box and the inset
+     would double) and carry the 12px as margins instead. The selector is as
+     specific as the generic one it overrides. */
+  .msg > details > .dbody > .tbox {
+    position: relative; padding: 0; margin-left: 12px; margin-right: 12px; }
+  .msg.tool .targs, .msg.tool .tres, .msg.tool .tdiff {
+    background: var(--panel2); padding: 4px 8px;
+    border-radius: 4px; color: var(--text); font-family: ui-monospace, SFMono-Regular,
+      Menlo, Consolas, monospace; font-size: 12px; white-space: pre-wrap;
+    word-break: break-word; line-height: 1.45;
+    max-height: min(17em, 42vh);              /* ~13 lines of 12px/1.45 */
+    overflow: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  /* the accent that says which box is which (these three were once eaten by a
+     line-range edit, which left every box green — keep them next to the rule
+     they modify so they cannot drift from it again) */
+  .msg.tool .targs { border-left: 3px solid #58a6ff; }
+  .msg.tool .tres { border-left: 3px solid #7dd95e; }
+  .msg.tool .tdiff { border-left: 3px solid var(--border); }
+  /* the two boxes used to sit a few pixels under each other: a hairline plus a
+     small label say where the command stops and the output begins (that label is
+     also the hook that will let a toolResult from the history land in this card).
+     JS shows it only while the result box has content (`.hasres`). */
+  .msg.tool .outsep { display: none; margin: 14px 0 8px; padding-top: 10px;
+    border-top: 1px solid var(--border); color: var(--muted); font-size: 11px;
+    letter-spacing: .06em; }
+  /* the first box is introduced the same way (no hairline: it is the top of the
+     card). Its text comes from the dictionary already capitalized, because the
+     timeout phrase inside it must not be uppercased word by word. */
+  .msg.tool .insep { margin: 0 0 4px; color: var(--muted); font-size: 11px;
+    letter-spacing: .06em; }
+  .msg.tool .insep:empty { display: none; }
+  /* nothing is painted before there is something to paint: an empty command box
+     or an empty result box (and its caption/rule) is simply not there. The
+     classes are set by JS from the text that was actually written (markMore),
+     because :empty alone misses a box that was written and then cleared. */
+  .msg.tool:not(.hasargs) .tbox.args, .msg.tool:not(.hasargs) .tdiff,
+  .msg.tool:not(.hasargs) .insep, .msg.tool:not(.hasres) .tbox.res { display: none; }
+  .msg.tool.hasres .outsep { display: block; }
+  /* sticky bottom fade: lines still live below the box (set from JS as .more).
+     It must fade to the BOX's own background: fading to the bubble colour
+     repainted the last strip of the box in another colour, which made the last
+     line look like it was sitting outside the box (and cut the accent bar). */
+  /* the cue that lines still live below the box. A sticky ::after with a negative
+     margin (the first version) is a moving part inside a scroll container: it can
+     be painted outside the box and leaves a ghost line under its bottom edge. A
+     mask belongs to the box's own box, so nothing can escape it — and it fades the
+     *text* itself, which is the point. */
+  /* the cue that lines still live below the box: an overlay in the box's own
+     colour, a SIBLING of the scroller (never a child, never a pseudo inside it):
+     a sticky pseudo or a mask on the scroller makes this Chromium lose the clip
+     and the overflowing lines get painted OUTSIDE the box (verified — the pixels
+     under the box in the `sep` scenario). The diff box opts out: its lines carry
+     their own red/green backgrounds, so a solid fade would erase part of them;
+     its cue is the cut line and its own scrollbar. */
+  .msg.tool .tfade { display: none; position: absolute; left: 0; right: 0; bottom: 0;
+    height: 1.8em; pointer-events: none; border-radius: 0 0 4px 4px;
+    /* --fadeb/--fadet are written by markMore(): the cue fades out over the last
+       fade-height of scroll instead of snapping off at the end */
+    opacity: var(--fadeb, 1);
+    background: linear-gradient(to top, var(--panel2) 30%, rgba(30, 34, 43, 0)); }
+  /* :not(.up) matters: without it the bottom rule also turns on the TOP overlay
+     (it carries .tfade too), so the top cue could never switch off */
+  .msg.tool .tbox.more .tfade:not(.up) { display: block; }
+  /* the same cue at the top: lines were cut off above, the reader scrolled in */
+  .msg.tool .tfade.up { bottom: auto; top: 0; border-radius: 4px 4px 0 0;
+    opacity: var(--fadet, 1);
+    background: linear-gradient(to bottom, var(--panel2) 30%, rgba(30, 34, 43, 0)); }
+  .msg.tool .tbox.moretop .tfade.up { display: block; }
+  .msg.tool .tbox:has(.tdiff) .tfade { display: none; }
+
+  /* the frontier of a compacted conversation: the older turns are one click
+     away (button) and each past compaction explains why the cut happened */
+  .chatTop {
+    display: block; width: 100%; margin: 0 0 10px; padding: 8px 12px;
+    background: var(--panel2); color: var(--muted); border: 1px dashed var(--border);
+    border-radius: 8px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .chatTop:hover:not(:disabled):not(.end) { color: var(--text); border-color: var(--accent); }
+  .chatTop:disabled { cursor: default; opacity: .6; }
+  /* the top of the chat, reached: a label rather than a control */
+  .chatTop.end { cursor: default; border-style: solid; background: none;
+    text-align: center; letter-spacing: .04em; text-transform: uppercase; font-size: 11px; }
+  /* a past compaction is a hairline divider, not a bubble: it must not be a
+     .msg, or it inherits the sticky plate and reads as a half-drawn bubble */
+  .compactCard { margin: 14px auto; padding: 6px 10px; max-width: 80%;
+    background: none; border: 1px dashed var(--border); border-radius: 8px;
+    color: var(--muted); font-size: 12px; }
+  .compactCard summary { cursor: pointer; }
+  .compactCard .dbody .md { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+  /* The offline state of the chat window — drawn ONLY in an empty chat (the app
+     checks first), so a conversation that was on screen when the tunnel died is
+     never wiped to make room for it. Quiet by design: it reports an absence, it
+     does not shout over the composer. */
+  .offNote { margin: 16px auto; padding: 14px 16px; max-width: 420px; text-align: center;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    color: var(--muted); font-size: 13px; }
+  .offNote button { margin-top: 10px; }
+
+  /* markdown */
+  .md p { margin: 0 0 .6em; } .md p:last-child { margin-bottom: 0; }
+  .md h1,.md h2,.md h3,.md h4 { margin: .7em 0 .4em; line-height: 1.25; }
+  .md h1 { font-size: 1.25em; } .md h2 { font-size: 1.12em; } .md h3 { font-size: 1.03em; }
+  .md ul,.md ol { margin: .3em 0 .7em; padding-left: 1.4em; }
+  .md li { margin: .15em 0; }
+  .md code { background: #0c0e12; border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font: 13px/1.4 ui-monospace, monospace; }
+  .md pre { background: #0c0e12; border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; overflow-x: auto; margin: .4em 0 .7em; }
+  .md pre code { background: none; border: none; padding: 0; }
+  .md blockquote { border-left: 3px solid var(--border); margin: .4em 0; padding: .1em .8em; color: var(--muted); }
+  .md table { border-collapse: collapse; margin: .5em 0; font-size: 13px; display: inline-block; max-width: 100%; overflow-x: auto; }
+  .md th,.md td { border: 1px solid var(--border); padding: 4px 9px; }
+  .md a { color: var(--accent); }
+  .md hr { border: none; border-top: 1px solid var(--border); margin: .8em 0; }
+
+  /* attachment chips row (hidden until images are pending) */
+  #attachBox { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 12px 0; background: var(--panel); }
+  #attachBox .chip { position: relative; }
+  #attachBox .chip img { width: 46px; height: 46px; object-fit: cover; border-radius: 8px;
+    border: 1px solid var(--border); display: block;
+    /* the hand, not the magnifier: it opens the same full-window stage a chat
+       image does, and every other openable thing here already speaks in the
+       hand — a magnifier promised a zoom-in-place that never happens */
+    cursor: pointer; }
+  #attachBox .chip .x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px;
+    font-size: 11px; line-height: 1; padding: 0; border-radius: 50%;
+    background: var(--panel2); border: 1px solid var(--border); cursor: pointer; }
+  /* the clip is an inline SVG (not 📎): same lesson as #lbDel — color-emoji
+     glyphs have their own box and never sit centered. The fixed height is
+     what aligns it with the row: the SVG is taller than a text line, and a
+     button without one gets its height from the font, pushing the ink off
+     the row's center */
+  #attachBtn { flex: none; position: relative; width: 40px; height: 40px;
+    padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted);
+    display: flex; align-items: center; justify-content: center; }
+  #attachBtn:hover { color: var(--text); background: rgba(255,255,255,.07); }
+  #attachBtn:disabled { opacity: .35; cursor: not-allowed; }  /* text-only model */
+  /* full chat-area drop overlay (the sidebar stays put); translucent so
+     the conversation stays faintly visible behind it */
+  #dropZone { position: absolute; inset: 8px; z-index: 45; display: none;
+    align-items: center; justify-content: center; pointer-events: none;
+    border: 2px dashed var(--amber); border-radius: 14px;
+    background: rgba(15,17,21,.55); }
+  body.dropping #dropZone { display: flex; }
+  .dzmsg { color: var(--text); font-size: 15px; padding: 12px 18px;
+    border-radius: 10px; background: rgba(30,34,43,.85); }
+  /* attached images inside bubbles: tap/click toggles inline enlarge */
+  /* attachments fill the bubble's usable width (the 12px side margins are
+     the same inset the text carries), stay inside the bubble padding and
+     keep their aspect; tap/click toggles inline enlarge */
+  /* attachments obey the bubble, not the other way round: they fill the
+     bubble's usable width (rule 3), but a hard height guard of 440px
+     scales them back when the image is too tall for the chat (rule 4).
+     The bubble itself caps at 80% of the page and never below 260px
+     (rules 1 and 2b): long text widens it, narrow messages keep a floor. */
+  .msg .att { display: block; margin: 10px auto 4px;
+    max-width: calc(100% - 24px); max-height: 440px;
+    border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.35); cursor: pointer; }
+  /* lightbox: the whole window (sidebar included), black stage; the image
+     shows at natural size when smaller, otherwise scaled to fit */
+  #lightbox { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.94);
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .18s ease, visibility 0s linear .18s; }
+  #lightbox.show { opacity: 1; visibility: visible; pointer-events: auto;
+    transition: opacity .18s ease; }
+  /* the stage is a horizontal snap scroller: touch pans image-to-image with
+     snapping, arrows/keyboard issue a smooth scrollTo (auto-scroll) */
+  #lbTrack { display: flex; width: 100%; height: 100%;
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain;
+    scroll-snap-type: x mandatory; scrollbar-width: none; }
+  #lbTrack::-webkit-scrollbar { display: none; }
+  #lbTrack .lbSlide { flex: 0 0 100vw; display: flex; align-items: center;
+    justify-content: center; scroll-snap-align: center; }
+  #lbTrack img { max-width: 94vw; max-height: calc(100vh - 96px);
+    /* a tap on the stage closes it (see $('lightbox').onclick), so the stage
+       speaks in the hand too — same language as the chip and the bubble image */
+    cursor: pointer; }
+  #lbClose { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: 14px;
+    width: 40px; height: 40px; border-radius: 50%; font-size: 17px; line-height: 1;
+    background: rgba(30,34,43,.8); border: 1px solid var(--border);
+    color: var(--text); cursor: pointer; }
+  #lbOpen { position: fixed; bottom: calc(12px + env(safe-area-inset-bottom));
+    right: 14px; color: var(--amber); font-size: 13px; }
+  /* stage delete: exists only for the composer's pending images (the button
+     is `hidden` unless the stage was opened from a chip); a sibling of ✕ so
+     neither tap can be confused with the other. The trash is an inline SVG
+     (not 🗑): color-emoji glyphs carry their own side-bearings/baseline and
+     can never be centered inside the circle — flex + currentColor can. */
+  #lbDel { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: 62px;
+    width: 40px; height: 40px; border-radius: 50%; display: flex;
+    align-items: center; justify-content: center;
+    background: rgba(30,34,43,.8); border: 1px solid var(--border);
+    color: var(--text); cursor: pointer; }
+  #lbDel[hidden] { display: none; }   /* explicit: our rules must not resurrect it */
+  /* context strip: "i/n · date+time · opening words" — clicking it closes
+     the lightbox and scrolls (and briefly outlines) the owning message */
+  #lbCtx { position: fixed; bottom: calc(40px + env(safe-area-inset-bottom));
+    left: 50%; transform: translateX(-50%); max-width: 86vw; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; color: var(--muted);
+    font-size: 12.5px; text-decoration: none;
+    transition: opacity .18s ease; }   /* fades when the image changes */
+  #lbPrev.lb-off, #lbNext.lb-off { opacity: .22; }   /* still clickable, but inert (JS) */
+  #lbCtx:hover { color: var(--text); }
+  .msg.jump { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 12px; }
+  #lbPrev, #lbNext { position: fixed; top: 50%; transform: translateY(-50%);
+    width: 44px; height: 64px; font-size: 30px; line-height: 1; border-radius: 10px;
+    background: rgba(30,34,43,.55); border: 1px solid var(--border);
+    color: var(--text); cursor: pointer; }
+  #lbPrev { left: 8px; } #lbNext { right: 8px; }
+  #lbPrev:hover, #lbNext:hover { background: rgba(40,46,58,.85); }
+  .msg .att:last-child { margin-bottom: 12px; }
+
+  #composer { position: relative; padding: 10px 12px; background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  #fabBottom { bottom: 100%; margin-bottom: 8px; }
+  /* the field: ONE frame that visually contains everything, while the real text
+     area stays exactly what it was — a flex column of its own, between the two
+     buttons. Nothing is positioned over the text, so the last typed line can
+     never hide under a button, and the textarea's own scrollbar lands to the
+     LEFT of the send icon (the WhatsApp arrangement). align-items: flex-end is
+     the whole trick behind «the buttons stay on the last row»: the textarea
+     grows upward, the buttons ride its bottom edge. */
+  #field { position: relative; display: flex; align-items: flex-end; gap: 6px;
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 14px;
+    padding: 4px; transition: border-color .12s ease; }
+  /* the focus hint: the same border, one step lighter, same thickness (the
+     2px ring version was tried and read as unjustified thickness). --thumb-hi is
+     the lightest neutral of the palette (the scrollbar thumb's hover colour),
+     same hue family as --border, so it reads as «the frame is awake» and not as
+     a coloured ring — no accent paint (the user rejected the blue) and never a
+     fatter border-width, which would push the text a pixel in the moment the
+     caret lands */
+  #field:focus-within { border-color: var(--thumb-hi); }
+  /* Chromium's own focus ring on a focused textarea is a WHITE rounded rect
+     drawn around the text column: inside the frame it reads as a stray white
+     margin around the box. Killing it is only legitimate because the rule above
+     lightens the FRAME's border — keyboard focus stays visible, on the box the
+     user sees. */
+  #composer textarea:focus { outline: none; box-shadow: none; }   /* the FRAME wears the hint */
+  #composer textarea { flex: 1; min-width: 0; resize: none;
+    /* sized in WHOLE LINES, never in pixels: --grow-min-lines / --grow-max-lines
+       are the bounds and autoGrow() sets height = lines x line-height + padding.
+       A px cap (160px with a 22.5px line) used to leave a half line visible and
+       scrolled, and the mobile two-lines minimum parked ~30px of empty field
+       under a single typed line. line-height must stay an explicit number: it is
+       the unit the height is measured in. */
+    line-height: 1.5; --grow-min-lines: 1; --grow-max-lines: 6;
+    height: 22px;   /* only a pre-JS placeholder: autoGrow() owns it after boot */
+    max-height: none;
+    /* the vertical padding is what centres the text: one line + 2x this padding
+       must equal the button circle (40px), or the row grows past the text and
+       align-items:flex-end parks the whole slack ABOVE it (which is what read as
+       «espaço a mais»). 9px on desktop (22.5 + 18 = 40.5), 8px on mobile, where
+       the 16px font already gives 24 + 16 = 40 exactly. */
+    --grow-pad: 9px; padding: var(--grow-pad) 2px;
+    border: 0; background: none; border-radius: 0; }
+  /* send is an icon now: the state picks the glyph and the colour, the words
+     only ever live in the tooltip (title + aria-label, baked by updateSendBtn) */
+  #sendBtn { flex: none; position: relative; width: 40px; height: 40px; padding: 0;
+    border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  #sendBtn svg { display: none; }
+  #sendBtn[data-state="send"] .ic-send,
+  #sendBtn[data-state="steer"] .ic-steer,
+  #sendBtn[data-state="stop"] .ic-stop { display: block; }
+  /* filled circles: the generic .amber/.danger rules are text-colour rules, so
+     on a glyph button they would leave a hollow circle (and an invisible amber
+     glyph on amber) */
+  #sendBtn.amber { background: var(--amber); border-color: var(--amber); color: #12151b; }
+  #sendBtn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  /* touch: the same halo trick as the bubble kebab — the target grows, the
+     artwork does not, so the frame measures the same on every platform */
+  @media (hover: none) {
+    #attachBtn::before, #sendBtn::before { content: ''; position: absolute; inset: -6px -4px; }
+  }
+  .opt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin: 6px 0 2px; cursor: pointer; }
+  #pushRow[hidden] { display: none; }   /* .opt sets display:flex, which beats [hidden] */
+  /* the native checkbox is a white box with an OS-blue tick: a chip of another
+     palette sitting in a dark page. Draw it with the page's own tokens (the
+     generic control rule already gives it panel2 + 1px --border, so NO border
+     here — that would out-specify the focus rule and the focus hint would go
+     away). appearance:none does not resize the box: width/height do. The tick is
+     one elbow (right + bottom borders) rotated 45°: pure CSS, no image, no
+     emoji, and it inherits nothing from the OS. The fill never changes — a yes
+     says it by shape only — so the tick is the one white thing in the box, and
+     the edge steps one tone up (measured: a neutral tick on this fill was 2.1:1
+     and read as an empty box). */
+  /* the ☀ row: a dot after the label while a lock is actually HELD (the checkbox
+     only says the option is on, which is a different fact). 8px of margin, same
+     radius as the checkbox, accent because it means «live now». */
+  #wakeRow::after { content: ''; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--accent); margin-left: 2px; opacity: 0;
+    transition: opacity .2s ease; }
+  #wakeRow.holding::after { opacity: 1; }
+  .opt input[type="checkbox"] { appearance: none; -webkit-appearance: none;
+    flex: none; width: 18px; height: 18px; padding: 0; border-radius: 5px;
+    background: var(--panel2); display: inline-grid; place-items: center; }
+  /* hover/focus use the same neutral as every other control's focus hint */
+  .opt input[type="checkbox"]:hover, .opt input[type="checkbox"]:focus {
+    border-color: var(--thumb-hi);
+  }
+  /* checked LAST, so it wins over hover/focus: a checked box that is also
+     focused keeps this edge and grows the ring instead */
+  .opt input[type="checkbox"]:checked { border-color: var(--muted); }
+  .opt input[type="checkbox"]:checked::after {
+    content: ''; width: 4px; height: 9px; margin-top: -3px;
+    border-right: 2px solid #fff; border-bottom: 2px solid #fff;
+    transform: rotate(45deg); }
+  #acBox { position: absolute; left: 12px; right: 12px; bottom: 100%; background: var(--panel2);
+    border: 1px solid var(--border); border-radius: 10px 10px 0 0; display: none; max-height: 40vh; overflow-y: auto; z-index: 20; }
+  #acBox.show { display: block; }
+  #acBox .ac { padding: 8px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  #acBox .ac .d { color: var(--muted); font-size: 12px; margin-left: 8px; }
+  /* the zero-hits explanation line: chrome, not a candidate — no hover, no click */
+  #acBox .ac-none { color: var(--muted); font-size: 12.5px; padding: 8px 12px; }
+
+  /* ---- jump between my messages: ONE popup, two triggers, one per tier ----
+     Desktop (>760px): a chip centered on the WINDOW (asked 2025-11-21, superseding
+     the «chip · ícone · status» right-hand group). The label is the words alone —
+     «As minhas mensagens» — no arrow: the chip is a control and its words already
+     say what it does. Centering was previously rejected because the model name in
+     the status is long and the chip could collide with it; the cap on the status
+     (see the desktop media query) is what answers that now, and it only bites for
+     an absurdly long model id.
+     Mobile (≤760px): a third FAB in the right rail at top:50% — #fabTop sits at
+     top:12px and #fabBottom at bottom:100% of #composer, so the three anchors
+     can never share a row.
+     The .on class is the GATE (only with ≥2 user messages loaded, because with
+     one there is nowhere to jump) and the media query is the TIER: neither rule
+     can resurrect the other tier's trigger, and neither needs a display:none
+     fight with [hidden]. */
+  #navBtn, #navFab { display: none; transition: opacity .18s ease; }
+  #navBtn {
+    /* Desktop: the chip is centered on the WINDOW (asked 2025-11-21, superseding the
+       right-hand-group placement). It is centered by LAYOUT, never by a transform:
+       left/right 0 gives the static-position box a definite width, width:max-content
+       shrinks it back to the pill, and `margin: auto` centers it in that box — layout
+       offsets are snapped to whole device pixels, while a composited `left:50%;
+       translateX(-50%)` lands the pill's 1px border on a fraction of a pixel (the navPop
+       hairline lesson: «one pixel where the fade disappears»).
+       height:max-content is the OTHER half. With height:auto, top:0 + bottom:0 STRETCHES an
+       absolutely positioned box to the containing block, so while the chip was label-only it
+       was a 39px slab in a 40px band with the words floating in it (measured, and it is what
+       made the first version of the guard wrong: I assumed a content-sized pill). A definite
+       height makes the auto margins do the centring — a chip that hugs its content (21px of
+       artwork + 4+4 padding + 2 border = 31px) sitting in the middle of the band. The
+       header's height never moves either way, because the chip is out of the flex row.
+       Width of the chip (artwork + gap + label), measured at 12px in the nav scenario at
+       1200px: 176px in pt, 126px in en, so --navchip (declared on the header, since a
+       custom property does not inherit upward from here) is 180px. At the 761px desktop
+       floor that leaves the group ~10px clear of the chip even when the status text is
+       capped, and 35px at 1200px. */
+    position: absolute; top: 0; bottom: 0; left: 0; right: 0;
+    width: max-content; height: max-content; margin: auto;
+    font-size: 12px; padding: 4px 10px; border-radius: 999px; line-height: 1.3;
+    background: var(--panel2); border: 1px solid var(--border); color: var(--muted);
+    white-space: nowrap; align-items: center;
+    /* the chip's own artwork (the same drawing as #navFab) sits to the LEFT of the
+       words. The svg is flex:none so the label can never squeeze it, and the gap is the
+       header's own 8px minus a hair: the words must not crowd the bubble's ink. */
+    /* snapLiveBoxes() nudges this pill by a sub-pixel so its edges land on the device grid
+       (the centring margin:auto leaves the left edge on a fraction for most window widths —
+       measured 547.875 at 1200px, DPR 1). Because the centring is auto margins, a lone
+       `left` would move it only HALF, so JS mirrors it on `right`/`bottom` — those four
+       properties being set (with width/height:max-content) is what keeps the centring a
+       PAIR with this rule: do not anchor one edge here. */
+    gap: 7px; }
+  #navBtn svg { flex: none; }
+  #navBtn:hover { color: var(--text); }
+  #navFab { top: var(--nav-top); transform: translateY(-50%);
+    align-items: center; justify-content: center; }
+  @media (min-width: 761px) {
+    #navBtn.on { display: inline-flex; }
+  }
+  @media (max-width: 760px) { #navFab.on { display: flex; } }
+  /* The trigger steps aside while its own list is open — but ONLY the phone rail FAB (the
+     rule must beat .fab's own opacity (.72) and the :hover one, hence the id).
+     The desktop chip does NOT fade (asked 2025-11-21): a control that disappears from the
+     middle of the header when its own list opens reads as the header losing a control, and
+     unlike the rail FAB it has no second copy elsewhere, so the fade removed the only
+     on-screen trace of the feature. It stays put under the dimmer, like the rest of the
+     header. Scoping the fade to ≤760px is load-bearing: #navFab only exists there and
+     #navBtn only on desktop, so neither rule can reach the other tier's trigger. */
+  @media (max-width: 760px) {
+    body:has(#navBack.show) #navFab { opacity: 0; }
+  }
+  /* the backdrop IS the outside: dimming the page says «answer the question or
+     dismiss it», and a click anywhere but on the list lands on this element, so
+     closing needs no document-level click watcher. Same fade tempo as #lightbox
+     (.18s) — the app has two overlays and they must not move at two speeds — but
+     a gentler dim than the image stage (.62, not .94): a jump list still wants
+     the page readable enough to know where you are. At rest it is invisible AND
+     inert — a fixed overlay that still eats taps while hidden is how a quiet
+     feature grows an invisible bug (the nav scenario checks both). */
+  #navBack {
+    position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .62);
+    /* the popup is centred by FLEX, not by a translate: a composited
+       `translateY(-50%)` lands on a fraction of a device pixel whenever the box
+       has an odd height, and every edge inside the popup inherits that fraction —
+       the head's 1px hairline gets antialiased across two rows and the top fade
+       (which starts at the same fractional edge) leaves one of them uncovered,
+       which is the «one pixel where the fade disappears» the user saw on the T.
+       Layout offsets are snapped to whole device pixels, transform offsets are
+       not. The 12px padding is the popup's edge gutter on the phone (and the
+       cap that keeps a long list off the composer). */
+    display: flex; align-items: center; justify-content: center; padding: 12px;
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .18s ease, visibility 0s linear .18s; }
+  #navBack.show { opacity: 1; visibility: visible; pointer-events: auto;
+    transition: opacity .18s ease; }
+  /* the list, vertically centred on the screen (the backdrop is inset:0, so the
+     popup's containing block IS the viewport — no --headH, no header anchor). */
+  #navPop {
+    position: relative; width: 100%; opacity: 0;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 12px 44px rgba(0, 0, 0, .6);
+    max-height: min(70vh, 560px);
+    /* ONE scroller, and it is the ROWS: the popup is a column of head + list, so
+       the scrollbar runs beside the rows and stops at the head's bottom instead of
+       climbing the whole box (the request: «o scrollbar não pode ocupar o
+       header»). overflow:hidden on the popup is what keeps the rows inside the
+       rounded corners now that the popup itself no longer scrolls. */
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: opacity .18s ease; }
+  #navBack.show #navPop { opacity: 1; }
+  @media (min-width: 761px) {
+    /* wider AND longer than the phone list (asked 2025-11-25: «gosto do navegador de
+       mensagens em mobile mas não em desktop; pode ficar mais comprido e com mais
+       espaço vertical por cada mensagem», and asked again on 2025-11-26 from a 2560x1440
+       screenshot: «pode ficar ainda mais comprido e um pouco mais alto também; ponha a
+       data/hora do lado direito, numa linha à parte»). The phone keeps 420px /
+       70vh-560px / 44px rows, which is what the reader says they like. The width is what
+       lets a row carry two lines of the message instead of one cut line, and it is also
+       what pays for the time moving to a line of its own: the words get the FULL width
+       of the row instead of stopping short of the time's column.
+       2026-11-23, same direction: «expandas até 75% do width da página, mas com máximo de
+       650/700px» — so the box now GROWS with the window (75vw) up to a cap (680px, between
+       the two numbers), and `100vw - 24px` is only the daylight that keeps it off the
+       window's edges at the 761px floor, where 75% is still the smaller of the three. */
+    #navPop { width: min(75vw, 680px, calc(100vw - 24px)); }
+  }
+  /* the head and the rows share ONE height token: the «AS MINHAS MENSAGENS» strip
+     was 25px of caption over 44px rows and read as a label that had lost its box.
+     On the phone the head is a few px TALLER than a row on purpose — it is a head,
+     not a row — and one token means CSS and the media query below cannot drift.
+     `--headh` is the chrome strip (the head, and the pager row on a wide window);
+     the wide tier overrides it because a caption is not as tall as a message. */
+  #navPop { --rowh: 40px; --headh: calc(var(--rowh) + 6px); --padx: 11px; }
+  /* the head is a FIXTURE, not the first row: it is a sibling of the scroller, so
+     it cannot scroll away and the bar never crosses it — no sticky needed, and no
+     opaque patch over the rows. Its hairline is the seam between the two boxes. */
+  #navPop .navhead { flex: none;
+    display: flex; align-items: center; gap: 8px; padding: 7px var(--padx);
+    min-height: var(--headh);
+    border-bottom: 1px solid var(--border); color: var(--muted); font-size: 11px;
+    text-transform: uppercase; letter-spacing: .06em; }
+  /* the counter belongs to the RIGHT of the head: «how many of mine are loaded»
+     is the first fact the list is about, and it is a number, never a word */
+  #navPop .navhead .navcount { margin-left: auto; color: var(--text); font-size: 12px;
+    letter-spacing: 0; }
+  /* the rows' own scroller (see #navPop): min-height:0 is what lets it shrink
+     inside a capped flex column instead of pushing the popup past its max-height.
+     The wrapper is ALSO a flex column: `height:100%` on the list (the first try)
+     resolves against an indefinite height, so the list grew to its full content
+     height and the wrapper merely CLIPPED it — the bar never came back and
+     markMore read a box with no overflow, so both cues sat at zero forever.
+     Nested flex with min-height:0 on both sides is what makes the list the
+     scroller. The scrollbar keeps the app's declared pair of rules (see the
+     scrollbar note). */
+  #navPop .navscroll { position: relative; display: flex; flex-direction: column;
+    flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  #navPop .navlist { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  /* the same cue the tool boxes use: rows still live below (.tfade) or above
+     (.tfade.up). SIBLING overlay, never inside the scroller — a sticky pseudo or a
+     mask there makes Chromium lose the clip and the rows get painted outside the
+     box. The opacity is the ramp markMore() writes (--fadeb/--fadet), so the cue
+     dissolves over the last fade-height of scroll instead of snapping off, and at
+     either end it is simply invisible — which is what lets it live there always.
+     BOTH cues span the FULL width of the box. The bottom one used to be inset by the
+     rows' own padding (`--padx`) to keep it off the rounded corners and the scrollbar:
+     the corners needed no protecting (the popup is `overflow: hidden` with a 12px radius,
+     so it clips the overlay — the reader's own reading, «o gradiente está dentro da
+     janela, por isso a borda redonda vence», measured true), and the inset cost a real
+     artefact: a HOVERED row keeps `--panel2` in the two side gutters while the middle of
+     it is washed to `--panel`, which reads as a lighter rectangle inside the bottom edge
+     (2026-11-23 screenshot). Same colour, same width, no seam: the tool boxes' cue is
+     full width too. */
+  #navPop .tfade { position: absolute; left: 0; right: 0; bottom: 0;
+    height: 1.8em; pointer-events: none; opacity: var(--fadeb, 0);
+    background: linear-gradient(to top, var(--panel) 30%, rgba(23, 26, 33, 0)); }
+  /* the same cue at the top: lines were cut off above, the reader scrolled in. It was
+     already full width for the reason that now applies to both: an inset cue bites into
+     any full-width hairline that lives among the rows — the pager row's separator came
+     out as two short stubs with a washed-out middle. */
+  #navPop .tfade.up { bottom: auto; top: 0; opacity: var(--fadet, 0);
+    background: linear-gradient(to bottom, var(--panel) 30%, rgba(23, 26, 33, 0)); }
+  #navPop .navrow { display: flex; align-items: center; gap: 10px; width: 100%;
+    text-align: left; background: none; border: 0; border-radius: 0; color: inherit;
+    font: inherit; font-size: 12.5px; padding: 7px var(--padx); cursor: pointer;
+    min-height: var(--rowh); }
+  #navPop .navrow:hover { background: var(--panel2); }
+  /* the pager row is chrome, not one of my messages: muted, ruled off from the
+     list, and it says what it will do before the tap */
+  #navPop .navrow.load { color: var(--muted); border-bottom: 1px solid var(--border); }
+  #navPop .navrow.load:hover { color: var(--text); }
+  /* the words I wrote get the whole row; the time never gets squeezed. BOTH carry
+     the same line box: with `align-items: center` the excerpt (12.5px) and the time
+     (11.5px) share a baseline to under 1px only if their line-heights match — and
+     the text sits in the MIDDLE of the row, which is what the row's height is for. */
+  #navPop .navrow .nx, #navPop .navrow .nt { line-height: 1.35; }
+  #navPop .navrow .nx { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+  #navPop .navrow .nt { flex: none; color: var(--muted); font-size: 11.5px; }
+  /* thumb targets: one token grows the rows AND the head together (44px is the
+     minimum a finger needs; the head is never smaller than the row under it) */
+  @media (hover: none) { #navPop { --rowh: 44px; } }
+
+  /* the directory under the heading that names the list of sessions: small chrome and
+     deliberately NOT bold — the heading is what names the group, this line only says
+     which one it is (the whole path lives in its tooltip). */
+  #hereDir { font-size: 12px; color: var(--muted); margin: 2px 0 10px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---- the desktop sidebar collapses (the phone's drawer is a different shape) ---- */
+  /* Gated on WIDTH, not on the pointer, for the usual reason (this harness reports
+     `hover: none` in every configuration, so a pointer-gated rule cannot be measured at
+     all) and because the thing that changes is how much room the page has. The class is
+     only ever SET on the wide tier (sideToggle in app.js asks the same query), and the
+     rule is gated anyway so a stored «away» can never hide a phone's drawer — there the
+     sidebar opens over the page and its doors are the swipe, the ✕ and the scrim. */
+  @media (min-width: 761px) {
+    #menuBtn { display: inline-block; }        /* the sidebar's button, both tiers */
+    body.sideAway aside { display: none; }     /* out of the flex row: the chat takes the room */
+    /* The desktop sidebar ROLLS (asked 2026-11-23: «não tem animação … o sidebar desliza
+       para dentro e para fora»). The panel rides a transform — composited, no layout — and
+       the chat re-lays out EXACTLY ONCE per toggle, taking its FINAL width at the START of
+       either roll (the second half of the request: «ao expandir … coloca imediatamente o
+       chat na posição final, e não apenas quando termina o scroll»). That is measurable, so
+       `--scenario side` counts the chat's width changes and fails if the number climbs. A
+       continuous roll (the chat following the panel frame by frame) was measured and
+       rejected: with 200 bubbles every width step costs ~21ms of layout — over the frame
+       budget — because syncMsgExtents re-measures every bubble's plate extents.
+       A COLLAPSE adds `.lift`, which takes the panel out of the flex row — that is where
+       the chat's room comes from — and it deliberately OUT-SPECIFIES `body.sideAway aside`:
+       a closing panel must still be on stage while it rides out. The shadow is the phone
+       drawer's, so a panel over the page reads the same in both tiers.
+       An EXPAND skips `.lift`: the panel stays IN the row, so its slot is occupied from the
+       first frame, the chat is at its final width at once, and the panel rides into that
+       slot from the left edge. In flow it never covers the chat, and the empty slot is the
+       page's own background — the gutter a drawer slides through. Negative-direction
+       overflow creates no scroll area, so nothing widens the document.
+       (Two rules that were here and are gone now, both recorded in docs/HISTORY.md: the ride
+       was a transition — see below — and `.out` named what is now `.lift`.) */
+    #layout aside.rolling.lift { position: absolute; top: 0; bottom: 0; left: 0; z-index: 30;
+      display: flex; box-shadow: 4px 0 24px rgba(0, 0, 0, .5); }
+    /* The ride itself is a keyframe ANIMATION, never a transition, and that is not a style
+       preference: a transition needs a BEFORE-style, and an element that was `display:none`
+       until this task has none. Forcing one reflow is not enough, and one or two frames of
+       margin is not enough either — in a batched harness run the flip landed with no
+       previous painted state and the panel SNAPPED (x=0 at every 25ms sample, while the same
+       code rode correctly in a solo run). An animation carries its own from-state, so it
+       rides whenever it starts, and the code needs no reflow read and no rAF at all. */
+    #layout aside.rolling.goOut { animation: sideSlideOut .2s ease forwards; }
+    #layout aside.rolling.goIn { animation: sideSlideIn .2s ease; }
+    @keyframes sideSlideOut { from { transform: translateX(0) } to { transform: translateX(-100%) } }
+    @keyframes sideSlideIn { from { transform: translateX(-100%) } to { transform: translateX(0) } }
+    /* one short dip masks the single width swap. A real cross-fade would mean laying the
+       chat out twice (two snapshots) — the swap is ONE relayout, so it gets a dissolve. */
+    #chat.chatSwap { animation: chatSwap .15s ease; }
+    /* the state is visible, and it is the panel that is there that wears the mark (the
+       sidebar checkbox rule: a control that does not show its own state is a state you
+       cannot see). ONE step of the edge, never a second border. */
+    #menuBtn[aria-expanded="true"] { border-color: var(--muted); }
+  }
+  /* The desktop tier: roomier rows, a longer box, and each row shows TWO lines of
+     what I wrote instead of one cut line. This block is gated on WIDTH, not on the
+     pointer, and it sits AFTER the `hover: none` rule — the pointer tiers cannot be
+     separated in this harness (every configuration reports `hover: none`), so a
+     pointer-gated rule cannot be measured at all, and a measured claim beats an
+     assumed one. Wide-but-touch devices get the roomy list too: they have the screen
+     for it. The row's height and the box's cap are declared in the block below (and
+     commented there), because two numbers for one token is how they drift. */
+  @media (min-width: 761px) {
+    /* The box grows to 90vh / 1080px. A ROW is not a height here: `--rowmin` (44px) is
+       only the floor and the box is exactly what its words and its time are — padding
+       8/7 (over the words, under the date: asked 2026-11-23 «aumenta um pouco o padding
+       vertical do texto … baixa um pouco o padding vertical inferior da data e hora»),
+       the words at line-height 1.6 (asked again one step later: «aumenta apenas um pouco
+       o line-spacing do texto») and the timestamp at its own 1.45. A fixed height as a
+       MIN made a one-line message wear two lines of air — «o padding do último está muito
+       grande … curiosamente nem sempre acontece»: it only shows on the short excerpts, and
+       that was the whole reason for the difference between two sessions. A mouse needs no
+       76px target; the phone keeps its 44px rows and its one cut line. */
+    #navPop { --headh: 44px; --rowmin: 44px; max-height: min(90vh, 1080px); }
+    /* the head and the pager row are CHROME, not one of my messages: asked in the same
+       breath («o header «as minhas mensagens» e o botão «conversa compactada» não
+       precisam de ficar com a altura das mensagens … mas devem sempre ficar com algum
+       padding»), both drop to `--headh` — 44px, still a thumb-sized strip — however tall
+       the message rows around them happen to be. The pager row has no time under its
+       words, so the row's own `justify-content: center` is what centres its text. */
+    #navPop .navrow.load { min-height: var(--headh); padding: 0 var(--padx); }
+    /* the words own exactly the lines they occupy. In a COLUMN the base rule's `flex: 1`
+       points at the VERTICAL axis, and a row with no time under its words (the pager)
+       has leftover height to give away: the words' box took it (measured 43px for one
+       18px line) and the text sat at the TOP of the strip — «centra verticalmente o
+       texto». With the box pinned to the text, `justify-content: center` centres it. */
+    #navPop .navrow .nx { flex: none; }
+    /* the row's padding is deliberately asymmetric: the room goes ABOVE the words and
+       under the date's line box, and what shrinks is under the date. */
+    #navPop .navrow { padding: 8px var(--padx) 7px; min-height: var(--rowmin); }
+    /* the words' leading is the thing that reads as «espaço entre linhas»; the timestamp
+       keeps its own tighter line box, so the block stays under the words, not spread. */
+    #navPop .navrow .nt { line-height: 1.45; }
+    #navPop .navrow .nx { line-height: 1.6; }
+    /* the row becomes a COLUMN: the words first (they own the whole width now), the
+       date/time under them, hard right. Asked in those words («a data/hora do lado
+       direito, numa linha à parte») and it is the wide tier only — the phone row keeps the
+       single cut line with the time beside it, which is the layout the reader likes.
+       `justify-content: center` keeps the content block in the MIDDLE of the row (the
+       height token exists for the text, not for air). The base rule's `flex: 1` on `.nx`
+       points at the vertical axis in a column: it eats the leftover row height, which a
+       two-line message row never has but the pager row does — see the `flex: none`
+       override above, which is what pins the words' box to the words (the invariant is
+       asserted on the box height: `--scenario nav` requires exactly two line boxes for a
+       message and one for the pager, which a clamp change or a stretch would break). */
+    #navPop .navrow { flex-direction: column; align-items: stretch;
+      justify-content: center; gap: 3px; }
+    #navPop .navrow .nt { text-align: right; font-size: 12px; }
+    /* TWO lines of the message instead of the phone's one cut line, and both halves
+       are measured. The wrap (white-space: normal, undoing the phone's nowrap) is what
+       lets the words flow; the -webkit-box + line-clamp trio is what holds the excerpt's
+       box at TWO line boxes (measured 35px = 2 x 17px, row 68px) and draws the ellipsis
+       where it cuts — without the trio the same fixture measured 51px (three lines) and
+       the row grew to 84px, because the row's height is a MIN height, not a cap. One
+       honest caveat, since it was measured too: the clamp's NUMBER does not move that box
+       (setting it to 1 left the box at 35px and still drew two lines), so what ships is
+       the value the design wants (2) and what the guard asserts is the measured box:
+       exactly two line boxes, which a clamp, a wrap or a growth would each break.
+       See navExcerpt(): the slice it cuts follows the SAME width tier, because text
+       sliced for one line can never reach its second. */
+    #navPop .navrow .nx {
+      white-space: normal; overflow-wrap: break-word;
+      display: -webkit-box; -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2; line-clamp: 2; }
+  }
+
+  @keyframes chatSwap { from { opacity: .35; } to { opacity: 1; } }
+
+  /* ---- mobile ---- */
+  @media (max-width: 760px) {
+    #menuBtn { display: block; }
+    aside {
+      position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; width: min(85vw, 340px);
+      min-width: 0; transform: translateX(-100%); transition: transform .2s ease;
+      box-shadow: 4px 0 24px rgba(0,0,0,.5); padding-top: env(safe-area-inset-top);
+      overflow-y: auto;
+    }
+    aside.open { transform: translateX(0); }
+    #scrim { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 35; }
+    #scrim.show { display: block; }
+    aside#sidebar.open ~ #closeMenu, #closeMenu.ghost {
+      display: block; position: fixed; z-index: 45;      /* anchored to the panel, takes no space */
+      top: calc(12px + env(safe-area-inset-top));
+      left: calc(min(85vw, 340px) - 52px);
+      width: 38px; height: 38px; border-radius: 50%; font-size: 17px; line-height: 1;
+      background: rgba(30,34,43,.7); opacity: .8; padding: 0;
+      transform: translateX(calc(-1 * min(85vw, 340px)));   /* home = off-screen, like the panel */
+      transition: transform .2s ease;
+    }
+    /* the X mirrors the panel with the very same class+transform machinery
+       (keyframes kept restarting on every state change and fighting drags) */
+    aside#sidebar.open ~ #closeMenu:not(.ghost) { transform: translateX(0); }
+    #dirList, #sessionList { max-height: none; }
+    .msg { max-width: 92%; }
+    button, input, select, textarea { font-size: 16px; } /* prevents iOS auto-zoom on focus */
+    #composer textarea { --grow-max-lines: 3; --grow-pad: 8px; }  /* 24 + 16 = 40 = the button */
+    header h1 { font-size: 15px; }
+  }

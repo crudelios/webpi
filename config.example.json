@@ -1,0 +1,12 @@
+{
+  "host": "127.0.0.1",
+  "port": 8730,
+  "pi_bin": "pi",
+  "sessions_dir": "~/.pi/agent/sessions",
+  "push": {
+    "enabled": false,
+    "vapid_key": "~/.config/webpi/vapid.pem",
+    "subject": "mailto:webpi@localhost",
+    "ttl": 300
+  }
+}
