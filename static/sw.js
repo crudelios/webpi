@@ -14,7 +14,10 @@
 // (see NOTE_ICONS). Deliberately NOT cached: the rest of the icons and the
 // manifest (~108 KB of PNGs, and offline a missing favicon changes nothing the
 // user can see) and anything under /api/ (see the fetch listener).
-const SHELL = 'webpi-shell-v4';   // v4 = the banner images joined the cache: a device
+const SHELL = 'webpi-shell-v5';   // v5 = marked went 12.0.2 -> 18.3.0 and the file is
+// now the published UMD name (marked.umd.js): the old cache would keep serving a
+// URL that no longer exists. Bumping this IS the retirement door (the activate
+// sweep below deletes every key that is not the current one).   // v4 = the banner images joined the cache: a device
 // still on v3 holds no copy of icon-192.png, so its push keeps arriving wearing
 // Chrome's generic bell. Bumping this retires the old copy (the activate sweep
 // below drops every other key) and re-warms the new list at install.
@@ -25,7 +28,7 @@ const SHELL = 'webpi-shell-v4';   // v4 = the banner images joined the cache: a 
 // The activate sweep below drops any key that is not the current one, so bumping
 // this IS the way to retire an old shell.
 const ASSETS = ['/', '/static/app.css', '/static/app.js',
-                '/static/vendor/marked.min.js', '/static/vendor/purify.min.js',
+                '/static/vendor/marked.umd.js', '/static/vendor/purify.min.js',
                 '/static/vendor/diff.min.js'];
 
 // The two images showNotification points `icon:`/`badge:` at, cached WITH the

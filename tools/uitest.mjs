@@ -2075,7 +2075,7 @@ if (want("net")) {
     const shellSet = shellName
       ? (await (await caches.open(shellName)).keys()).map(r => new URL(r.url).pathname) : [];
     const cachedShell = ['/', '/static/app.js', '/static/app.css',
-      '/static/vendor/marked.min.js', '/static/vendor/purify.min.js',
+      '/static/vendor/marked.umd.js', '/static/vendor/purify.min.js',
       '/static/vendor/diff.min.js'].every(p => shellSet.indexOf(p) !== -1);
     // the banner's own two images belong in this cache. Measured with a throwaway
     // CDP probe (a sandbox whose worker acks every same-origin GET its fetch

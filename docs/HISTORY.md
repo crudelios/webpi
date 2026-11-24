@@ -3716,3 +3716,55 @@ Verificação: `python3 -m py_compile server.py`; `tools/servercheck.py` **35/35
 mutação acima; nada foi reiniciado — a correção do `_read_body` só vale para o processo que
 corre quando o `server.py` for reiniciado (e reiniciar mata o pi desta sessão, por isso fica
 para o utilizador decidir a altura).
+
+## 2026-11-23 — `marked` 12.0.2 → 18.3.0: o motivo por que estava preso revelou-se falso quando medido
+
+O `docs/AUDIT.md` §H.3 dizia «`marked` fica em 12.0.2 **de propósito**: são seis *majors* de
+mudança de forma do HTML que o CSS e as guardas leem». Era uma razão plausível nunca medida.
+Medida: **não há mudança de forma que interesse aqui.**
+
+Duas sondas, ambas ficaram em `tools/` porque as afirmações de baixo vivem nelas:
+
+- `tools/markdiff.mjs` — um corpus de 49 blocos do que o pi realmente produz (tabelas com
+  alinhamento, task lists, cercas com/sem linguagem, CRLF, escapes, HTML bruto, setext,
+  listas aninhadas, referência de links, string de 400 chars, RTL) renderizado pelos dois
+  builds, **bloco a bloco** (a primeira versão comparava por índice de linha e o separador de
+  blocos deslocava tudo: parecia 117 linhas alteradas quando eram as mesmas deslocadas).
+  Resultado: **4 de 49 blocos diferentes, zero marcas novas, zero marcas que desaparecem.**
+  Os quatro: (1) `> ` + cerca de código — o **12 produzia `<pre><code class="language-js">`
+  VAZIO e punha o texto a escape como `<p>` fora da citação**; o 18 mete o código dentro da
+  citação, que é o comportamento certo, ou seja, o salto **conserta** uma coisa que estava
+  partida neste app; (2) `&#39;` ↔ `&#x27;` e (3) `&#8212;` ↔ `—` — mesma grafia de escape,
+  mesmo carácter, e o DOMPurify re-serializa de qualquer maneira; (4) espaços iniciais de uma
+  continuação tabulada agora preservados, que num `<p>` colapsam na renderização.
+- `tools/markshot.mjs` — a metade visual, decidida por pixels: o mesmo corpus com o **CSS real
+  da app** (`app.css`) e o markup real (`.msg` / `.md`), renderizado por cada build, com o
+  DOMPurify no meio, capturado em Chromium headless a 520x1400. Com o bloco 7 (a citação com
+  código, o único que muda) removido do corpus: **PIXELS IDÊNTICOS**, e a contagem de tinta
+  diz que a página não estava em branco (2 182 938 px, 216 linhas distintas). A prova de que
+  o guarda de tinta morde: corpus esvaziado → 10 linhas distintas e o probe **recusa-se** a
+  dar o veredicto (`exit 1`) — comparar pixels de duas páginas vazias seria a guarda vazia
+  que o AGENTS.md proíbe.
+
+**O que mudou no repositório, e porque o nome do ficheiro mudou:** a 18.x **já não publica
+build minificado** — o tarball traz `lib/marked.umd.js` (55 534 bytes, não minificado) e
+`lib/marked.esm.js`. Foi escolhido o UMD publicado, **byte a byte** (`sha256` do ficheiro em
+`static/vendor/marked.umd.js` = `f8c7f128939415995e2219e8a84bec42fab27f5980d22e36133e6901da5eadf`,
+igual ao extraído do tarball cujo `integrity` do registo bateu: sha512 base64
+`ed8zmPXlBb3UfGXN5iHMQyMhFpdqLgoV5umUXx/Q1R+FW3q8VpqpyoKUwlENL9appo2UMvNLURDVaT3AMOryGA==`,
+`shasum` `6d5806657a56567edc9e25beb436b9053b1738ea`). Não se minificou à mão: um ficheiro
+de vendor que não é o artefacto publicado não se pode verificar contra o npm, e é assim que
+um vendor apodrece. Os +20 KB num app de loopback com a shell em cache não são custo nenhum.
+Consequências em cadeia, todas no mesmo commit: `index.html`, o `ASSETS` do `sw.js`, a lista
+que o cenário `net` compara com a cache, e a linha do README que dizia «marked.js 12.0.2».
+O `SHELL` passou a **v5**: a cache antiga guardava um URL (`marked.min.js`) que deixou de
+existir, e a limpeza no `activate` é a porta de reforma documentada.
+
+Não se shipu o `marked.umd.js.map` (228 KB): o `//# sourceMappingURL` no fim do UMD fica
+inerte para um browser sem devtools aberto, e um `.map` sem entrada no `CACHEABLE` seria
+mais um 404 offline para explicar. Escolha registada aqui de propósito.
+
+Verificação: `net lang resync merge real` **5/5 em 43 s** logo a seguir à troca; depois
+`--scenario all` **24/24 em 248 s** com `--shots` (a troca de renderizador é mudança de
+forma, por isso o tier inteiro, não o `core`). O `app.js` não mudou uma linha: só usa
+`marked.setOptions({breaks:true})` e `marked.parse()`, ambos vivos nas duas versões.

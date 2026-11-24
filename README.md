@@ -148,7 +148,7 @@ server.py                HTTP + RPC bridge + SSE ring (Python stdlib only)
 static/index.html        markup
 static/app.css           styles
 static/app.js            frontend logic
-static/vendor/           marked.js 12.0.2, DOMPurify 3.5.0, jsdiff — bundled, offline
+static/vendor/           marked 18.3.0, DOMPurify 3.5.0, jsdiff — bundled, offline
 static/sw.js             notifications, push, and a network-first cache of the shell
 static/icon*.svg/png     icon masters and their generated rasters
 static/manifest.webmanifest

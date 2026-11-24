@@ -186,3 +186,12 @@ quando este documento foi lido: **há repositório git** (`main`, primeiro commi
 manual» passou a ter porta mais barata, e o `AGENTS.md` diz agora qual: *commitar antes de
 matar*; `git checkout -- <ficheiro>` desfaz o ficheiro **inteiro**, incluindo o trabalho da
 vez. O que se mantém é a regra dentro de uma mesma vez: repor por texto exacto.
+
+---
+
+**Nota posterior (2026-11-23, ao fim do dia).** O §H.3 ficou ultrapassado: **o `marked`
+passou a 18.3.0**. A razão pela qual estava preso («seis *majors* de mudança de forma do
+HTML que o CSS e as guardas leem») é plausível e **falsa quando medida**: num corpus de 49
+blocos do que o pi produz, 4 diferem e nenhum muda marcas — e com o único bloco visível de
+fora, os *screenshots* com o CSS real da app são **pixel-idênticos**. Sondas e números em
+`docs/HISTORY.md` (`tools/markdiff.mjs`, `tools/markshot.mjs`).
