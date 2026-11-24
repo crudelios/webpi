@@ -4002,6 +4002,6 @@ estão lavrados como **decididos**, que é a diferença entre uma nota e uma dec
    alternativo — arrancar o trailer — faria do nosso ficheiro algo que **não é** o artefacto
    publicado, que é precisamente a propriedade que o `vendorcheck.py` existe para guardar.
 
-Fecho do dia: árvore limpa, 15 *commits*, suite completa **24/24 em 249 s**, `servercheck.py`
+Fecho do dia: árvore limpa, **28 commits** no dia (o repositório começou hoje; `git log` é o registo, não esta linha), suite completa **24/24 em 249 s**, `servercheck.py`
 44/44, `vendorcheck` 3/3, `check_i18n` 184/184. Uma única coisa viva fica à espera de um
 reinício do `server.py`: a contagem de compactações na barra lateral.
