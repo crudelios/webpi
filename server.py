@@ -868,6 +868,14 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None                    # a header we cannot trust is no body
+        if length < 0:
+            # negative is not a length either: read(-5) is not "no body", it is
+            # read-to-EOF, and the socket layer refuses it — measured 2026-11-23
+            # (tools/servercheck.py, `body_negative_length_answers`): the request
+            # thread died in _read_body with `ValueError: read length must be
+            # non-negative or -1`, the client got NO answer at all, and a traceback
+            # landed in webpi.log, which is the instrument for reading reconnections
+            return None
         if not length:
             return {}
         if length > 8 << 20:               # the biggest real body: 4 downscaled
