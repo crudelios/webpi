@@ -4771,6 +4771,46 @@ if (want("groups")) {
   const trA = await traceRoll('grpSessions', true, ' Sessoes abrir');
   const trB = await traceRoll('grpSessions', false, ' Sessoes fechar');
   const trC = await traceRoll('grpOptions', true, ' Opcoes   abrir');
+  // THE HANDOVER — press to open, then press again WHILE that roll is still running. Nothing
+  // above touches this gesture: proven by mutation on 2026-11-23, deleting the roll's `cancel`
+  // left every flag below green, because the suite measures a roll's speed and its resting
+  // state and never a mid-flight reversal. What the handover owns is an identity claim, so it
+  // is measured as one: (1) at most ONE animation may own the box at any frame — a new roll
+  // cancels the one in flight, which is what lets it start from the height the eye is already
+  // at; (2) when it is over, the box is landed by the NEWEST roll and nothing is left running.
+  const HANDOVER = (id) => `new Promise((res) => { const b = document.getElementById('${id}Body');
+    const t0 = performance.now(); const out = [];
+    const tick = () => { out.push({ ms: Math.round(performance.now() - t0), h: b.offsetHeight,
+                                    a: b.getAnimations().length,
+                                    r: b.classList.contains('rolling') ? 1 : 0 });
+      if (performance.now() - t0 < 900) requestAnimationFrame(tick); else res(out); };
+    requestAnimationFrame(tick); })`;
+  await flipTo('grpSessions', false);
+  const th = ev(HANDOVER('grpSessions'));
+  await ev(`document.getElementById('grpSessionsHead').scrollIntoView({ block: 'nearest' });`);
+  await sleep(30);
+  await pressHead('grpSessions', 0);            // open: the roll starts
+  await sleep(70);                              // while it is still running (the roll is >= 120ms)
+  await pressHead('grpSessions', 0);            // the reversal, mid-flight
+  const frH = (await th).filter((f) => f.r);
+  await sleep(900);                             // outlive both rolls before the landing check
+  const land = await ev(`(() => { const b = document.getElementById('grpSessionsBody');
+    return { h: b.offsetHeight, roll: b.classList.contains('rolling'), inline: b.style.height,
+             anims: b.getAnimations().length,
+             exp: document.getElementById('grpSessionsHead').getAttribute('aria-expanded') }; })()`);
+  const maxAnims = frH.length ? Math.max(...frH.map((f) => f.a)) : 0;
+  // the box was reversed while it had real height: if the reversal had snapped, the sampled
+  // series would jump to 0 or to the natural height — the series is printed, and the height at
+  // the frame after the second press is asserted to be a CONTINUATION, not a new start.
+  const flipFrame = frH.find((f) => f.ms >= 100);
+  const handoverOk = frH.length > 4 && maxAnims <= 1 && !!flipFrame && flipFrame.h > 4
+    && land.anims === 0 && land.roll === false && land.inline === '' && land.exp === 'false'
+    && land.h === 0;
+  console.log(`  handover   : ${(frH.map((f) => f.h + 'px/' + f.a + 'a')).join(' ')}  →  `
+    + 'max animações simultâneas ' + maxAnims + ' (queria 1) · invertida em '
+    + (flipFrame ? flipFrame.h + 'px' : 'n/a')
+    + ' · aterrou h=' + land.h + ' inline=' + JSON.stringify(land.inline)
+    + ' rolling=' + land.roll + ' anims=' + land.anims + ' aria=' + land.exp);
   // the SPEED claim, measured: a taller body must roll LONGER (the same px/ms), never in the same
   // milliseconds as a short one — that is the whole difference between «same tempo» and «same
   // speed», and it is what was felt as «ao dobro da velocidade»
@@ -4798,7 +4838,7 @@ if (want("groups")) {
     localStorage.removeItem('webpi:secSessions'); localStorage.removeItem('webpi:secOptions');
     applyGroups(); return 1; })()`);
   await sleep(250);
-  const motionOk = trA.ok && trB.ok && trC.ok && trD.ok && travelS >= 6 && speedOk
+  const motionOk = trA.ok && trB.ok && trC.ok && trD.ok && travelS >= 6 && speedOk && handoverOk
     && GROUP_PEAK_MAX > 0 && trA.peak <= GROUP_PEAK_MAX && trC.peak <= GROUP_PEAK_MAX
     && trA.taller && trA.tailFast;
   // the token exists with BOTH values (this harness reports hover:none everywhere, so a
@@ -4829,8 +4869,8 @@ if (want("groups")) {
   const pinOk = grow.grew >= grow.box;                      // CSS owns the height again
   const rmOk = rRM.sb.disp === 'none' && rRM.sb.oh === 0 && rRM.sb.roll === false;
   const noAnimOk = g2.rollClean === 0 && g3.rollClean === 0;   // a load or a swap never rolls
-  console.log("  flags      : " + Object.entries({ wideTier: g0.wide, defaultOk, collapsed, remembered, langOk, indepOk, phoneOk, orderOk, paintOk, headerOk, tokOk, rollDown, rollUp, rollEnds, pinOk, rmOk, noAnimOk, motionOk }).map(([k, v]) => k + '=' + v).join(' '));
-  console.log(`  ${defaultOk && collapsed && remembered && langOk && indepOk && phoneOk && orderOk && paintOk && headerOk && tokOk && rollDown && rollUp && rollEnds && pinOk && rmOk && noAnimOk && motionOk ? "OK — two big groups (active session, sessions, directories under one; model/reasoning/interface under the other), open by default, remembered per group, the chevron and the hiding one single source (aria-expanded), they cap the clip at GROUP_MAX_PX_PER_FRAME INSIDE the sidebar's window (measured: a steady GROUP_MAX_PX_PER_FRAME inside the window, in both directions and both tiers; the part under the fold strictly faster) and spend the part of the travel under the fold faster, because paying it the same rate is what hid the deceleration out of view, the inner list is never re-scrolled, reduced motion and a load stay instant, the renderers keep painting into a hidden body, and the phone drawer honours and re-opens them" : "PROBLEM — see the flags above"}`);
+  console.log("  flags      : " + Object.entries({ wideTier: g0.wide, defaultOk, collapsed, remembered, langOk, indepOk, phoneOk, orderOk, paintOk, headerOk, tokOk, rollDown, rollUp, rollEnds, handoverOk, pinOk, rmOk, noAnimOk, motionOk }).map(([k, v]) => k + '=' + v).join(' '));
+  console.log(`  ${defaultOk && collapsed && remembered && langOk && indepOk && phoneOk && orderOk && paintOk && headerOk && tokOk && rollDown && rollUp && rollEnds && handoverOk && pinOk && rmOk && noAnimOk && motionOk ? "OK — two big groups (active session, sessions, directories under one; model/reasoning/interface under the other), open by default, remembered per group, the chevron and the hiding one single source (aria-expanded), they cap the clip at GROUP_MAX_PX_PER_FRAME INSIDE the sidebar's window (measured: a steady GROUP_MAX_PX_PER_FRAME inside the window, in both directions and both tiers; the part under the fold strictly faster) and spend the part of the travel under the fold faster, because paying it the same rate is what hid the deceleration out of view, the inner list is never re-scrolled, reduced motion and a load stay instant, the renderers keep painting into a hidden body, and the phone drawer honours and re-opens them" : "PROBLEM — see the flags above"}`);
 }
 
 if (want("bulk")) {
