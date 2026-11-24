@@ -503,6 +503,26 @@ function slideTicker() {
   if (stickBottom) smartScroll();                // pinned view follows the growth
   requestAnimationFrame(slideTicker);
 }
+// THE ROLL HANDOVER — the two rules every WAAPI roll in the app performs, in one place (a
+// bubble's body, a sidebar group). Both exist because a roll can be REPLACED mid-flight:
+//   1. the new roll CANCELS whatever is running — that is what lets a reversal start from
+//      the height the eye is already at instead of snapping to a new one;
+//   2. only the NEWEST roll may land the finish. A cancelled animation still runs its own
+//      handler (its `finished` promise REJECTS, and both arms of `.then` are wired), so the
+//      older roll WILL call back; if it acts it un-does the newer one. The token answers
+//      «is this box still mine?».
+// `prev` is the previous animation, or the array of them. The box keeps its own fields
+// because each caller reads them for its mid-flight start height. The sidebar PANEL is
+// deliberately not here: its roll is a CSS transform plus a timer, not an Animation, and
+// `endSideRoll()` is already its single door.
+function rollHandover(store, tokKey, prev) {
+  const tok = Symbol();
+  store[tokKey] = tok;
+  if (Array.isArray(prev)) prev.forEach((a) => a.cancel());   // hand over to this roll
+  else if (prev) prev.cancel();
+  return (fn) => { if (store[tokKey] === tok) fn(); };
+}
+
 function slideBody(det, expand) {
   const body = det.querySelector('.dbody'), sum = det.querySelector('summary');
   if (!body) return;
@@ -510,7 +530,7 @@ function slideBody(det, expand) {
   // body's *natural* rect (Chromium keeps it laid out, just not slotted), so
   // the rect is only trustworthy while one of our rolls is in flight.
   const mid = (det.__anims && det.__anims.length) ? body.getBoundingClientRect().height : null;
-  (det.__anims || []).forEach(a => a.cancel());          // the previous roll hands over to this one
+  const done = rollHandover(det, '__tok', det.__anims);
   det.__shutting = !expand;
   const nat = body.offsetHeight;                        // natural height (open, clipped box)
   if (!nat && !expand) return;                          // empty body: nothing to roll up
@@ -540,12 +560,9 @@ function slideBody(det, expand) {
     { paddingBottom: (expand ? SPB : SPB_SHUT) + 'px',
       marginBottom: (expand ? RAD : 0) + 'px' }], o));
   det.__anims = A;
-  const tok = Symbol();
-  det.__tok = tok;
   sliding.add(det);
   requestAnimationFrame(slideTicker);
-  const fin = () => {
-    if (det.__tok !== tok) return;              // a newer roll took over
+  const fin = () => done(() => {
     det.__tok = null; det.__shutting = false;
     const A2 = det.__anims; det.__anims = [];
     sliding.delete(det);
@@ -553,7 +570,7 @@ function slideBody(det, expand) {
     if (!expand) { det.__userIntent = true; det.open = false; }  // shut look is now exact: no jump
     A2.forEach(a => a.cancel());                // release the fill (also rejects: fin re-runs, the token guard eats it)
     if (stickBottom) smartScroll();
-  };
+  });
   Promise.all(A.map(a => a.finished)).then(fin, fin);   // cancelled: the next roll finishes it
 }
 // A click on a summary is human intent: we take over the toggling (and set
@@ -4864,19 +4881,16 @@ function rollGroup(body, expand, nat) {
               easing: 'linear' });
   }
   kf.push({ height: to + 'px', transform: `translateY(${shiftOf(to)}px)` });
-  const tok = Symbol();
-  body.__rollTok = tok;
-  if (body.__roll) body.__roll.cancel();             // the previous roll hands over to this one
+  const done = rollHandover(body, '__rollTok', body.__roll);
   body.style.height = from + 'px';                   // the state the eye sees on the next frame
   const a = body.animate(kf, { duration: dur });     // linear per segment: the cap is the promise
   body.__roll = a;
-  const finish = () => {
-    if (body.__rollTok !== tok) return;              // a newer roll owns the box now
+  const finish = () => done(() => {
     a.cancel();                                      // height back to CSS, in the SAME task as
     body.style.height = '';                          // the class coming off, so no frame shows
     body.classList.remove('rolling');                // the measured pixel (or the full height)
-  };
-  a.finished.then(finish, () => { if (body.__rollTok === tok) { body.style.height = ''; body.classList.remove('rolling'); } });
+  });
+  a.finished.then(finish, () => done(() => { body.style.height = ''; body.classList.remove('rolling'); }));
   return true;
 }
 // ONE painter, and the ONLY place that writes aria-expanded for a group. `animate` is true
