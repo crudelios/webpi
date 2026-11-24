@@ -170,3 +170,9 @@ Uma corrida completa apanhou `nav` vermelho em `rampOk`: o passo definia
 dizia porquê. O passo agora **reafirma** o scroll até segurar a distância que pediu (máx. 4
 tentativas) e imprime «distance actually held». `nav` isolado: `0.519 / 14px`; na corrida
 completa: o mesmo, **23 guardas verdes em 224 s**.
+
+---
+
+**Nota posterior (mesmo dia).** As contagens deste documento (23 cenários / 224 s) eram
+verdadeiras à hora em que foi escrito; a suite tem agora **24 cenários e 247 s** (entrou
+`windows`, 19 s, no tier `area`). A tabela viva dos custos está no `AGENTS.md`.

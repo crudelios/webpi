@@ -3529,3 +3529,46 @@ a mutação desfeita `lazy sep groups bulk` verde em 81 s (0 linhas `PROBLEM`). 
 lazy` foi acrescentado à segunda fornada de propósito: é o que afirma que abrir materializa —
 a diferença que o `bubbleDoors` passa por parâmetro, e portanto a que uma porta única tinha
 mais hipóteses de esconder.
+
+## 2026-11-23 — `--scenario windows`: a primeira guarda que fala com o SERVIDOR
+
+O README passou a prometer as duas janelas (telemóvel ↔ PC, trocar a meio de um turno sem
+refresh). A promessa é verdadeira (`server.py:1023-1032` retransmite cada `prompt`/`steer`
+como `peer_prompt` marcado com o id da janela; `server.py:644` envia cada evento do pi a
+**todos** os subscritores; `PiBridge` tem um só pi) mas **não tinha guarda nenhuma**: nem o
+`peer_prompt` nem um segundo `EventSource` apareciam uma vez sequer em `uitest.mjs`.
+
+`windows` (tier `area`, 19 s) é o primeiro cenário que **não injeta na página**: levanta um
+segundo sandbox com `pi_bin = tools/pi_settle.py` (o único stand-in que settle) e abre uma
+segunda página — um segundo target CDP com WebSocket próprio — porque injetar um evento dentro
+de uma página não prova nada sobre um broadcast que ela nunca teve de atravessar. Afirma: o
+prompt escrito em A aparece em B (uma bolha, com a imagem que ia com ele, `img.att` ≥ 1), A
+não recebe segunda cópia da sua própria mensagem (o `data-lbl` do cabeçalho é `who_user`, lido
+pela chave que o `putLbl` carimba), um `steer` ecoa em B com a chave `who_user_steer` e não
+volta a aparecer em A, e o turno do pi (`agent_start`/`agent_settled`) chega às duas páginas
+que nada escreveram.
+
+Três lições de harness, todas de sítios onde a medição era cega, não a app:
+
+- **uma sonda que não consegue ver a sua própria pré-condição lê-se como «a app perdeu
+  isto»**: a primeira versão procurava `streaming === true` em B com um poll de 250 ms, mas o
+  `pi_settle` emite `agent_start` e `agent_settled` seguidos — o estado transitório cabe
+  fora da janela de medição e o flag ficava sempre false. O instrumento honesto passou a ser
+  um contador do que o link **entregou** àquela página (um wrapper em `handlePiEvent`, que o
+  ficheiro clássico permite porque o nome é global), e o `streaming` ficou informativo.
+- **comparar rótulos pelo texto não os distingue**: em inglês «user · steer» **começa** por
+  «user», por isso a negação «não é o rótulo normal» era sempre falsa e o cenário ficou
+  vermelho com a app certa. Passou a comparar a chave carimbada (`data-lbl`), que também vale
+  no outro idioma.
+- **um segundo alvo CDP precisa do mesmo desembrulho que o primeiro**: a resposta CDP mete o
+  resultado do `Runtime.evaluate` em `r.result.result`; ler `r.result.value` devolve
+  `undefined` para **todas** as sondas e o cenário ficava a medir nada, com os «want» ao lado
+  a parecerem queixas da app — a mesma família de guarda vazia que o `AUDIT.md` registou.
+
+Prova de que a guarda morde: tirar só o auto-ignore do eco (`if (e.client === CLIENT_ID)
+break;` → `if (false) break;`) → `windows` vermelho com `own=false`, `steer=false` e
+`n=2` na janela emissora — exatamente a regra que o README promete. Restaurado por texto
+exato, `git diff static/app.js` vazio depois.
+
+Custo realçado na tabela do AGENTS.md: `--scenario all` passou a **247 s com 24 guardas**
+(medido hoje, corrida completa, 0 PROBLEM).

@@ -63,7 +63,7 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 | the layout, geometry or gestures of **one** region (chat, composer, drawer, sidebar, nav popup, kebab) | that region's scenario, one run | 6–38 s |
 | behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 87 s |
 | `server.py`, protocol, SSE lifecycle, security guards, deletion, push | the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
-| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, the EventHub ring) | `--scenario all` | 224 s |
+| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, the EventHub ring) | `--scenario all` | 247 s |
 
 Rules of the same rank as the table:
 
@@ -98,8 +98,15 @@ retry → sessionReady's deliberate reload ~30 s later, a bomb that lands mid-wa
 whichever scenario runs then — do not silence it again), driving the *real* client with
 synthetic pi events. No model, no network.
 
+**One scenario breaks that rule on purpose.** `windows` boots a SECOND sandbox whose `pi_bin`
+is `tools/pi_settle.py` and opens a second page (a second CDP target, its own WebSocket). The
+claim it guards is a SERVER broadcast, and injecting an event inside one page proves nothing
+about a broadcast it never had to cross. If you add a guard about anything that leaves the
+process — a second window, an SSE lifecycle, a push — ask the same question: does this claim
+live in the page, or in the pipe?
+
     core      order merge lazy resume reload resync compact tail net lang write bash shell
-    area      sep pin nav side groups bulk composer drawer
+    area      sep pin nav side groups bulk composer drawer windows
     deep      push real
     all       everything
 
@@ -113,12 +120,13 @@ not a promise:
 | order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · side 12 · drawer 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · sidebar collapse tiers · the drawer gestures |
-| compact 17 · resync 21 · reload 22 · net 25 | 17–25 | frontier/compaction · the re-anchor dedupe · parking & the fold · the link, offline, wake lock |
+| compact 17 · windows 19 · resync 21 · reload 22 · net 25 | 17–25 | frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock |
 | push 31 · nav 33 · groups 35 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll · the bulk menu |
 
 - `node tools/uitest.mjs` with **no `--scenario` runs the core tier**, not the whole suite;
-  `--scenario all` is a deliberate choice. Measured sequentially, 2026-11-23:
-  **`core` = 87 s (13 guards), `all` = 224 s (23 guards), one `area` scenario ≈ 6–38 s.**
+  `--scenario all` is a deliberate choice. Measured sequentially, 2026-11-23 (re-measured when
+  `windows` joined the area tier): **`core` = 87 s (13 guards), `all` = 247 s (24 guards), one
+  `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all good»).
 - `--shots` writes /tmp/webpi-ui-*.png (headless window frame eats ~87px of viewport:
   judge behaviour, not pixels), `--keep` leaves the sandbox for eyeballing,

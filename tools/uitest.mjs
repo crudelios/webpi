@@ -79,7 +79,7 @@ const SCENARIO = arg("scenario", "core"), PORT = Number(arg("port", 8901));   //
 const TIERS = {
   core: ["order", "merge", "lazy", "resume", "reload", "resync", "compact", "tail",
          "net", "lang", "write", "bash", "shell"],
-  area: ["sep", "pin", "nav", "side", "groups", "bulk", "composer", "drawer"],
+  area: ["sep", "pin", "nav", "side", "groups", "bulk", "composer", "drawer", "windows"],
   deep: ["push", "real"],
 };
 const ALL_SCENARIOS = [...TIERS.core, ...TIERS.area, ...TIERS.deep];
@@ -6043,6 +6043,146 @@ if (want("drawer")) {
   await reset();
   await sleep(200);
   console.log(`  ${shortOk && diagOk && backOk && openOk && nudgeOk && closeOk && supOk && ctlOk && cleanOk && errs.length === 0 ? "OK — both swipes track the finger, snap at 30%, the ✕ rides as a ghost, nothing inline survives, and the tap after a drag is suppressed" : "PROBLEM — see the flags above"}`);
+}
+
+if (want("windows")) {
+  // TWO WINDOWS, ONE PI — the README promises that the phone and the PC can hold the same
+  // session and that you can take over on the other device without a refresh. Three facts
+  // carry that promise and, until this scenario, NONE of them had a guard:
+  //   (1) every pi event reaches EVERY window (the EventHub broadcast on the server);
+  //   (2) a prompt typed in one window is echoed into the other, with its images, and the
+  //       sending window ignores its own echo (the echo is tagged with the window id);
+  //   (3) a second window being alive changes nothing about what the first one sees.
+  // This scenario talks to the SERVER, never to handlePiEvent: injecting an event inside one
+  // page proves nothing about a broadcast it never had to cross. Second sandbox, own port,
+  // pi_bin = tools/pi_settle.py — the only stand-in that settles, so a real turn crosses the
+  // real bridge (agent_start / agent_settled) while two pages watch it.
+  const W2 = PORT + 21;
+  const boxw = mkdtempSync("/tmp/webpi_uitest_");
+  cpSync(path.join(ROOT, "server.py"), path.join(boxw, "server.py"));
+  cpSync(path.join(ROOT, "static"), path.join(boxw, "static"), { recursive: true });
+  mkdirSync(path.join(boxw, "sessions")); mkdirSync(path.join(boxw, "proj"));
+  writeFileSync(path.join(boxw, "config.json"), JSON.stringify({
+    host: "127.0.0.1", port: W2, sessions_dir: path.join(boxw, "sessions"),
+    push: { enabled: false, vapid_key: path.join(boxw, "vapid.pem") },
+    pi_bin: path.join(ROOT, "tools", "pi_settle.py") }));
+  const srvW = spawn("python3", [path.join(boxw, "server.py")], { cwd: boxw, stdio: "ignore" });
+  process.on("exit", () => { try { srvW.kill(); } catch {} });
+  let upW = false;
+  for (let i = 0; i < 40; i++) { await sleep(250);
+    const r = await fetch(`http://127.0.0.1:${W2}/api/status`).catch(() => null);
+    if (r?.ok) { upW = true; break; } }
+  // a second CDP target = a second window. The harness drives the first page through `ev`;
+  // this opens more pages of its own (own WebSocket, own evaluate), because the claim is
+  // about what another WINDOW receives.
+  const openWindow = async (url) => {
+    let t = null;
+    for (let i = 0; i < 30 && !t; i++) {
+      try { t = await (await fetch(`http://127.0.0.1:${PORT + 1}/json/new?${encodeURIComponent(url)}`, { method: "PUT" })).json(); } catch {}
+      if (!t) await sleep(200);
+    }
+    if (!t || !t.webSocketDebuggerUrl) return null;
+    const w = new WebSocket(t.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { w.onopen = res; w.onerror = rej; });
+    let wid = 0; const pend = new Map();
+    w.onmessage = (m) => { const o = JSON.parse(m.data); if (o.id && pend.has(o.id)) { pend.get(o.id)(o); pend.delete(o.id); } };
+    const e2 = async (expr) => {
+      // unwrap exactly like the harness's own `ev`: a CDP response nests the evaluate result
+      // one level deeper than the method's output name (r.result.result), and reading the
+      // wrong level returns undefined for EVERY probe — a scenario that silently measures
+      // nothing, which is the failure mode AGENTS warns about
+      const o = await new Promise((res) => { const i = ++wid; pend.set(i, res);
+        w.send(JSON.stringify({ id: i, method: "Runtime.evaluate", params: { expression: expr, returnByValue: true, awaitPromise: true } })); });
+      if (o.error) return { __err: 'CDP: ' + o.error.message };
+      const r = o.result ?? o;
+      if (r.exceptionDetails) return { __err: (r.exceptionDetails.exception?.description || "").slice(0, 160) };
+      return r.result?.value; };
+    return { id: t.id, e: e2, close: () => { try { w.close(); } catch {}
+      fetch(`http://127.0.0.1:${PORT + 1}/json/close/${t.id}`).catch(() => {}) } };
+  };
+  const A = upW ? await openWindow(`http://127.0.0.1:${W2}/`) : null;
+  await sleep(1200);
+  const B = upW ? await openWindow(`http://127.0.0.1:${W2}/`) : null;
+  await sleep(1500);
+  const MARK = "ECOMARK " + Date.now(), MARK2 = "ECOSTEER " + Date.now();
+  const seen = (win, text) => win.e(`(() => { const m = [...document.querySelectorAll('#chat .msg.user')]
+      .filter(e => (e.querySelector('.md')?.textContent || '').includes(${JSON.stringify(text)}));
+    // the LABEL is read as the key the app stamped (putLbl → data-lbl), not as its text:
+    // «user · steer» begins with «user» in English, so a text compare cannot tell them apart,
+    // and a key compare also holds when the sandbox speaks the other language
+    return { n: m.length, who: m.map(e => e.querySelector('.who')?.textContent || ''),
+             lbl: m.map(e => e.querySelector('.who')?.dataset?.lbl || ''),
+             imgs: m.map(e => e.querySelectorAll('img.att').length),
+             streaming: (typeof streaming !== 'undefined' && streaming) } })()`);
+  let sawBusyB = false, turnB = [], turnA = [], wordsB = [];
+  if (A && B) {
+    // Count the events each WINDOW was handed, rather than watching the busy line: pi_settle
+    // emits agent_start and agent_settled back to back, so a 250ms poll can NEVER catch
+    // streaming===true — the transient state is outside the measurement window, and a probe
+    // that cannot see its own precondition reads as «the app lost it». The counter is the
+    // honest instrument: it records what the link delivered to this page.
+    const TAP = `(() => { if (window.__tap) return 1; window.__tap = [];
+      const real = handlePiEvent;
+      window.handlePiEvent = (e) => { __tap.push(e.type + (e.event ? ':' + e.event : '')); return real(e); };
+      return 1; })()`;
+    await A.e(TAP); await B.e(TAP);
+    // window A opens the session (one bridge, ONE pi process — B must follow it, not start
+    // its own)
+    await A.e(`document.getElementById('pathInput').value=${JSON.stringify(path.join(boxw, "proj"))};
+               document.getElementById('goBtn').click(); 1`);
+    await sleep(700);
+    await A.e(`document.getElementById('newSessBtn').click(); 1`);
+    await sleep(900);
+    // A types, through the real composer door, with a staged image — the object the 📎 path
+    // fills is the object the prompt carries, so seeding it is the app's own state, not a
+    // invented payload (1x1 px PNG, the smallest thing that is a real image)
+    await A.e(`attachImgs.push({data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+               mimeType:'image/png', name:'p.png'}); renderChips();
+               document.getElementById('input').value=${JSON.stringify(MARK)}; send('prompt'); 1`);
+    for (let i = 0; i < 24 && !sawBusyB; i++) {            // B never typed anything, yet the
+      await sleep(250);                                    // turn must reach it: the busy line
+      if (await B.e(`streaming`)) sawBusyB = true; }       // is the visible proof
+    await sleep(1200);
+    // and a STEER: same echo door, different words in the header
+    await A.e(`postCommand({type:'steer', message:${JSON.stringify(MARK2)}, _client: CLIENT_ID}); 1`);
+    await sleep(1500);
+    turnB = (await B.e(`__tap || []`)) || [];
+    turnA = (await A.e(`__tap || []`)) || [];
+    wordsB = await B.e(`[T('who_user'), T('who_user_steer')]`);   // read BEFORE the window is
+  } else { await sleep(500); }                                    // closed: a closed page
+                                                                 // answers nothing
+  const a1 = A && await seen(A, MARK), b1 = B && await seen(B, MARK);
+  const a2 = A && await seen(A, MARK2), b2 = B && await seen(B, MARK2);
+  const settledB = B && await B.e(`streaming`);
+  if (A) A.close(); if (B) B.close();
+  srvW.kill(); if (!KEEP) { try { rmSync(boxw, { recursive: true, force: true }); } catch {} }
+  const words = wordsB || [];
+  const okUp = !!(A && B);
+  const echoB = b1?.n === 1;                                   // it arrived in the other window
+  const imgB = (b1?.imgs || []).length === 1 && b1.imgs[0] >= 1; // the image rode the echo
+  const ownA = a1?.n === 1;                                   // and A did NOT get a second copy
+  // compare against the page's OWN words (T), never a literal: it holds in either language,
+  // and for the steer it proves the echo picked the steer key, not just similar text. The
+  // header's textContent also carries the ⋯ (it lives inside the header), hence startsWith.
+  const whoOk = (b1?.lbl || [])[0] === 'who_user' && (a1?.lbl || [])[0] === 'who_user';
+  const steerOk = b2?.n === 1 && a2?.n === 0 && (b2?.lbl || [])[0] === 'who_user_steer';
+  const streamOk = turnB.includes("agent_start") && turnB.includes("agent_settled")
+                   && turnA.includes("agent_start") && settledB === false;
+  console.log("two windows, one pi (server broadcast, not page injection)");
+  console.log(`  windows up            : ${okUp} (want true) · sandbox ${W2} up=${upW}`);
+  console.log(`  in the OTHER window B : ${JSON.stringify(b1)} (want n=1, one img.att)`);
+  console.log(`  in the sending  A     : ${JSON.stringify(a1)} (want n=1 — its own echo ignored)`);
+  console.log(`  header words agree    : A=${JSON.stringify(a1?.who)} B=${JSON.stringify(b1?.who)}`);
+  console.log(`  a steer echoed to B   : ${JSON.stringify(b2)} · not re-added in A: ${JSON.stringify(a2)} (want n=1 / n=0)`);
+  console.log(`  pi's turn, as delivered: B got ${JSON.stringify(turnB.filter(t => /agent_/.test(t)))} (want agent_start+agent_settled) · A got ${JSON.stringify(turnA.filter(t => /agent_/.test(t)))} · B idle at the end: ${settledB === false}`);
+  console.log(`  (the busy line was caught by the poll: ${sawBusyB} — informational only, pi_settle settles before a 250ms poll can see it)`);
+  console.log(`  the page's own words   : who_user=${JSON.stringify(words[0])} who_user_steer=${JSON.stringify(words[1])}`);
+  console.log(`  label keys stamped     : own A=${JSON.stringify(a1?.lbl)} echo B=${JSON.stringify(b1?.lbl)} steer B=${JSON.stringify(b2?.lbl)} (want who_user / who_user / who_user_steer)`);
+  // the flags, always printed — green runs included, so a red run has something to be
+  // compared against (a verdict of seven conjunctions with no flags is a PROBLEM nobody can
+  // act on: the same lesson the `net` scenario learned the hard way)
+  console.log(`  flags up/echo/img/own/who/steer/stream: ${[okUp, echoB, imgB, ownA, whoOk, steerOk, streamOk].join('/')}`);
+  console.log(`  ${okUp && echoB && imgB && ownA && whoOk && steerOk && streamOk ? "OK — a prompt typed in one window lands in the other with its images and the same header words, the sender never gets a second copy, a steer keeps its own words, and pi's stream reaches every window (take over on the other device without a refresh)" : "PROBLEM — echo missing/doubled, images lost, header words disagree, or a window is not seeing the turn"}`);
 }
 
 if (want("push")) {
