@@ -751,57 +751,96 @@ def session_times(cwd=None, session=None):
     return out, tools
 
 
+# The expensive half of a session row: the header, the name and the first user
+# message, which cost a read of the file. Keyed by (mtime, size) because pi's session
+# files are APPEND-ONLY: bytes never move under a session file, so a file whose
+# mtime and size have not moved cannot hold a different preview. The cheap half —
+# stat — is never cached, so a rename or a new turn (both are appends, both move
+# mtime and size) shows up on the very next request. Measured before this existed:
+# 196 ms of full-file JSON parsing per /api/sessions for this project's own folder
+# (15 files, 64 MB), paid on every session switch and every agent_settled.
+SESSION_META = {}
+SESSION_META_LOCK = threading.Lock()
+
+
+def session_meta(f, st):
+    """parse `f` for id/created/name/firstMessage, or take the cached answer.
+    Returns None when the file could not be read (the caller skips the row), and a
+    failure is never cached — an unreadable file may be readable next time."""
+    key = str(f)
+    with SESSION_META_LOCK:
+        hit = SESSION_META.get(key)
+        if hit and hit[0] == st.st_mtime and hit[1] == st.st_size:
+            return hit[2]
+    info = {}
+    try:
+        with open(f, "r", encoding="utf-8") as fh:
+            for line in fh:
+                if info.get("firstMessage") is None:
+                    # while the preview is still missing, every line must be
+                    # parsed: any of them could carry the header, the name
+                    # or the first user message
+                    try:
+                        e = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if e.get("type") == "session":
+                        info["id"] = e.get("id")
+                        info["created"] = e.get("timestamp")
+                    elif e.get("type") == "session_info" and e.get("name"):
+                        info["name"] = e["name"]
+                    elif e.get("type") == "message":
+                        msg = e.get("message", {})
+                        if msg.get("role") == "user":
+                            c = msg.get("content")
+                            if isinstance(c, str):
+                                info["firstMessage"] = c[:120]
+                            elif isinstance(c, list):
+                                for part in c:
+                                    if isinstance(part, dict) and part.get("type") == "text":
+                                        info["firstMessage"] = part.get("text", "")[:120]
+                                        break
+                    if info.get("firstMessage") is not None and info.get("name") is not None:
+                        break
+                elif info.get("name") is None:
+                    # preview done: only a rename entry is worth reading, and
+                    # those lines are tiny — the megabyte-scale message lines
+                    # are skimmed as raw text instead of being JSON-parsed
+                    if '"session_info"' in line:
+                        try:
+                            e = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if e.get("type") == "session_info" and e.get("name"):
+                            info["name"] = e["name"]
+                            break
+    except OSError:
+        return None
+    with SESSION_META_LOCK:
+        SESSION_META[key] = (st.st_mtime, st.st_size, info)
+        # the map is a preview cache, not a registry: a machine with thousands of
+        # retired session files should not carry their previews forever
+        if len(SESSION_META) > 4000:
+            for dead in [k for k in SESSION_META if not os.path.isfile(k)]:
+                SESSION_META.pop(dead, None)
+    return info
+
+
 def list_sessions(cwd):
     sdir = Path(CONFIG["sessions_dir"]) / session_dir_name(cwd)
     if not sdir.is_dir():
         return []
     sessions = []
     for f in sorted(sdir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
-        info = {"path": str(f), "mtime": f.stat().st_mtime, "size": f.stat().st_size,
-                "firstMessage": None, "name": None}
-        try:
-            with open(f, "r", encoding="utf-8") as fh:
-                for line in fh:
-                    if info["firstMessage"] is None:
-                        # while the preview is still missing, every line must be
-                        # parsed: any of them could carry the header, the name
-                        # or the first user message
-                        try:
-                            e = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        if e.get("type") == "session":
-                            info["id"] = e.get("id")
-                            info["created"] = e.get("timestamp")
-                        elif e.get("type") == "session_info" and e.get("name"):
-                            info["name"] = e["name"]
-                        elif e.get("type") == "message":
-                            msg = e.get("message", {})
-                            if msg.get("role") == "user":
-                                c = msg.get("content")
-                                if isinstance(c, str):
-                                    info["firstMessage"] = c[:120]
-                                elif isinstance(c, list):
-                                    for part in c:
-                                        if isinstance(part, dict) and part.get("type") == "text":
-                                            info["firstMessage"] = part.get("text", "")[:120]
-                                            break
-                        if info["firstMessage"] is not None and info["name"] is not None:
-                            break
-                    elif info["name"] is None:
-                        # preview done: only a rename entry is worth reading, and
-                        # those lines are tiny — the megabyte-scale message lines
-                        # are skimmed as raw text instead of being JSON-parsed
-                        if '"session_info"' in line:
-                            try:
-                                e = json.loads(line)
-                            except json.JSONDecodeError:
-                                continue
-                            if e.get("type") == "session_info" and e.get("name"):
-                                info["name"] = e["name"]
-                                break
-        except OSError:
+        st = f.stat()
+        meta = session_meta(f, st)
+        if meta is None:
             continue
+        info = {"path": str(f), "mtime": st.st_mtime, "size": st.st_size,
+                "firstMessage": meta.get("firstMessage"), "name": meta.get("name")}
+        for k in ("id", "created"):
+            if k in meta:
+                info[k] = meta[k]
         sessions.append(info)
     return sessions
 

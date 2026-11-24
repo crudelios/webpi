@@ -146,6 +146,32 @@ def boot(port, box):
     (sdir / 'notsession.txt').write_text(json.dumps(msg[1]))
     (sdir / 'adir.jsonl').mkdir()                       # a DIRECTORY named *.jsonl
     os.symlink(box / 'outside' / 'other.jsonl', sdir / 'link.jsonl')
+    # a normal session row: header, a rename, and the first user message
+    (sdir / 'preview.jsonl').write_text('\n'.join([
+        json.dumps({'type': 'session', 'id': 'sess-preview',
+                    'timestamp': '2026-01-01T00:00:00.000Z'}),
+        json.dumps({'type': 'session_info', 'name': 'nome da sessao'}),
+        json.dumps({'type': 'message', 'timestamp': '2026-01-01T00:00:01.000Z',
+                    'message': {'role': 'user', 'content': 'primeiro pedido do utilizador'}}),
+    ]) + '\n')
+    # a session that has a first message but NO name: the scan has to walk the whole
+    # file looking for a rename, and that is the state an append can change
+    (sdir / 'rename_me.jsonl').write_text('\n'.join([
+        json.dumps({'type': 'session', 'id': 'sess-rename',
+                    'timestamp': '2026-01-01T00:00:00.000Z'}),
+        json.dumps({'type': 'message', 'timestamp': '2026-01-01T00:00:01.000Z',
+                    'message': {'role': 'user', 'content': 'pedindo para renomear'}}),
+    ]) + '\n')
+    # the worst case for the preview scan: NO user message and no rename anywhere,
+    # so every line of a multi-megabyte file has to be parsed. This is what makes
+    # the cache's cost difference visible instead of asserted out of thin air.
+    with open(sdir / 'heavy.jsonl', 'w', encoding='utf-8') as fh:
+        fh.write(json.dumps({'type': 'session', 'id': 'sess-heavy',
+                             'timestamp': '2026-01-01T00:00:00.000Z'}) + '\n')
+        for i in range(9000):
+            fh.write(json.dumps({'type': 'message', 'timestamp': '2026-01-01T00:00:02.000Z',
+                                 'message': {'role': 'assistant',
+                                            'content': 'p' * 400 + str(i)}}) + '\n')
 
     log = open(box / 'server.log', 'wb')
     proc = subprocess.Popen([sys.executable, 'server.py'], cwd=str(box),
@@ -317,6 +343,59 @@ def main():
         st, _, bd, _ = post(port, '/api/mkdir', {'path': str(box), 'name': 'newdir'})
         check('mkdir_existing_is_409', st == 409 and jbody(bd).get('error') == 'already exists',
               f'{st} {jbody(bd)}')
+
+        # -- the session list, and the preview cache that makes it cheap ---------
+        # cost FIRST, while the cache is cold: the heavy file has no preview to
+        # find, so the first request parses ~4 MB and the repeat must not.
+        t0 = time.time(); st, _, bd, _ = get(port, '/api/sessions?cwd=/inside')
+        cold = (time.time() - t0) * 1000
+        t0 = time.time(); st2, _, bd2, _ = get(port, '/api/sessions?cwd=/inside')
+        warm = (time.time() - t0) * 1000
+        check('sessions_repeat_is_not_a_reread', warm < cold / 2 and st == 200 and st2 == 200,
+              f'frio {cold:.1f} ms · quente {warm:.1f} ms')
+        j = jbody(bd)
+        rows = {r['path'].split('/')[-1]: r for r in j.get('sessions', [])}
+        check('sessions_preview_works', st == 200
+              and rows.get('preview.jsonl', {}).get('firstMessage') == 'primeiro pedido do utilizador'
+              and rows.get('preview.jsonl', {}).get('name') == 'nome da sessao'
+              and rows.get('preview.jsonl', {}).get('id') == 'sess-preview',
+              f'{st} {json.dumps(rows.get("preview.jsonl", {}))[:110]}')
+        check('sessions_skips_unopenable', st == 200 and 'adir.jsonl' not in rows
+              and 'notsession.txt' not in rows and 'preview.jsonl' in rows,
+              f'{len(rows)} linhas: {sorted(rows)}')
+        pv = (box / 'sessions' / '--inside--' / 'preview.jsonl')
+        stam, before = pv.stat(), pv.read_text()
+        # bytes change, the key does NOT — same length (asserted, because the whole
+        # claim is about the key not moving) and mtime put back by hand
+        # same byte count by construction: one character changed, nothing added.
+        # (an earlier version of this probe used a different word and silently shrank
+        # the file by a byte, which moved the key and made the fresh read correct.)
+        after = before.replace('primeiro pedido do utilizador', 'Primeiro pedido do utilizador')
+        pv.write_text(after)
+        os.utime(pv, ns=(stam.st_atime_ns, stam.st_mtime_ns))
+        st3, _, bd3, _ = get(port, '/api/sessions?cwd=/inside')
+        r2 = {r['path'].split('/')[-1]: r for r in jbody(bd3).get('sessions', [])}.get('preview.jsonl', {})
+        check('sessions_cache_holds_when_bytes_dont_move',
+              len(after) == len(before) and pv.stat().st_size == stam.st_size
+              and r2.get('firstMessage') == 'primeiro pedido do utilizador',
+              f'{len(before)}→{len(after)} bytes, tam no disco {pv.stat().st_size}, '
+              f'devolvido {r2.get("firstMessage")!r}')
+        # the other half: an APPEND that supplies what the scan is still looking for
+        # must show up. (preview.jsonl already has a name, and the scan stops once it
+        # has a preview AND a name — so appending a rename there proves nothing. This
+        # fixture has no name at all, which is also the branch that skims megabytes
+        # of message lines as raw text instead of parsing them.)
+        rn = box / 'sessions' / '--inside--' / 'rename_me.jsonl'
+        st4, _, bd4, _ = get(port, '/api/sessions?cwd=/inside')
+        r4 = {r['path'].split('/')[-1]: r for r in jbody(bd4).get('sessions', [])}.get('rename_me.jsonl', {})
+        check('sessions_rename_pending_before', r4.get('name') is None
+              and r4.get('firstMessage') == 'pedindo para renomear', f'{json.dumps(r4)[:110]}')
+        with open(rn, 'a', encoding='utf-8') as fh:
+            fh.write(json.dumps({'type': 'session_info', 'name': 'renomeada'}) + '\n')
+        st5, _, bd5, _ = get(port, '/api/sessions?cwd=/inside')
+        r5 = {r['path'].split('/')[-1]: r for r in jbody(bd5).get('sessions', [])}.get('rename_me.jsonl', {})
+        check('sessions_cache_follows_an_append', r5.get('name') == 'renomeada',
+              f'devolvido: {r5.get("name")!r}')
 
         # -- the beat instrument: /api/status answers with the gap per window
         post(port, '/api/beat', {'c': 'probe-window', 'lang': 'pt'})
