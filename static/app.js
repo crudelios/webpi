@@ -922,6 +922,22 @@ async function launch(cwd, session) {
   saveState({ cwd: r.cwd, session: r.sessionPath || null });
 }
 function sessionReady() {          // session launched and process alive
+  function fillModels(models) {
+    const sel = $('modelSel');
+    sel.innerHTML = '';
+    for (const m of models) {
+      const o = document.createElement('option');
+      o.value = m.provider + '/' + m.id;
+      o.textContent = `${m.provider}/${m.id}`;
+      sel.appendChild(o);
+    }
+  }
+  function tryFocusInput() {
+    // mouse/keyboard only: on mobile autofocus would summon the keyboard
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    const t = $('input');
+    if (!t.disabled) t.focus();
+  }
   sessionLoaded = true;
   postCommand({type: 'get_messages'}, r => {
     if (!r.success) {
@@ -1094,16 +1110,6 @@ function fmtPct(v) {
 }
 function fmt(n) { return n == null ? '?' : n >= 1000 ? (n/1000).toFixed(1) + 'k' : String(n); }
 
-function fillModels(models) {
-  const sel = $('modelSel');
-  sel.innerHTML = '';
-  for (const m of models) {
-    const o = document.createElement('option');
-    o.value = m.provider + '/' + m.id;
-    o.textContent = `${m.provider}/${m.id}`;
-    sel.appendChild(o);
-  }
-}
 $('modelSel').onchange = () => {
   const [provider, ...rest] = $('modelSel').value.split('/');
   postCommand({type: 'set_model', provider, modelId: rest.join('/')}, r => {
@@ -1526,6 +1532,7 @@ function fmtTs(ts) {
   return date + ' ' + hm;
 }
 function addKebab(el, getOpts) {
+  const toggleMenu = () => { if (menu.classList.contains('show')) hideKMenus(); else show(); }
   const btn = document.createElement('button');
   btn.className = 'kebab'; btn.title = T('options'); btn.textContent = '⋯';
   // an AT user heard «⋯, button» — the glyph is not a name. ariaLbl also follows
@@ -1559,7 +1566,7 @@ function addKebab(el, getOpts) {
     }
     menu.classList.add('show'); btn.classList.add('open');
   };
-  const toggleMenu = () => { if (menu.classList.contains('show')) hideKMenus(); else show(); };
+;
   // Act on the PRESS. On touch the click arrives ~300ms after the finger, and if
   // the feed scrolled in between, that click lands on whatever is now under the
   // old point (usually the header → the bubble toggles and the menu never opens).
@@ -2606,17 +2613,19 @@ function snapGrid(el, move) {
 //  * the chip is centered absolutely (`left:0; right:0; top:0; bottom:0; margin:auto`), so a
 //    `left` there is shared between its two auto margins and would move the pill by HALF the
 //    amount — `right`, and `bottom` for the same reason, have to mirror it.
-const moveRelative = (el, x, y) => {
-  el.style.left = x ? x.toFixed(5) + 'px' : '';
-  el.style.top = y ? y.toFixed(5) + 'px' : '';
-};
-const moveCentered = (el, x, y) => {
-  el.style.left = x ? x.toFixed(5) + 'px' : '';
-  el.style.right = x ? (-x).toFixed(5) + 'px' : '';
-  el.style.top = y ? y.toFixed(5) + 'px' : '';
-  el.style.bottom = y ? (-y).toFixed(5) + 'px' : '';
-};
+;
+;
 function snapLiveBoxes() {
+  const moveCentered = (el, x, y) => {
+    el.style.left = x ? x.toFixed(5) + 'px' : '';
+    el.style.right = x ? (-x).toFixed(5) + 'px' : '';
+    el.style.top = y ? y.toFixed(5) + 'px' : '';
+    el.style.bottom = y ? (-y).toFixed(5) + 'px' : '';
+  }
+  const moveRelative = (el, x, y) => {
+    el.style.left = x ? x.toFixed(5) + 'px' : '';
+    el.style.top = y ? y.toFixed(5) + 'px' : '';
+  }
   // the SVG, not the button and not the wrap: the wrap's box is what the header's placement
   // rules talk about, and a relative offset on it visibly moves the group (the 8px gap
   // between the icon and the status measured 9px after the first version of this). The svg
@@ -2913,13 +2922,13 @@ function markMore(box) {
 }
 // the caption above the first box, painted only while that box has content
 function setCaption(card, on) {
+  function captionText(lbl) {
+    const t = lbl.kind === 'command' ? fmtTimeout(lbl.timeoutSec) : null;
+    return T('lbl_' + lbl.kind) + (t ? ' ' + T('timeout_in', { t }) : '') + ':';
+  }
   const line = card.querySelector('.insep');
   if (!line) return;
   line.textContent = (on && card.__lbl) ? captionText(card.__lbl) : '';
-}
-function captionText(lbl) {
-  const t = lbl.kind === 'command' ? fmtTimeout(lbl.timeoutSec) : null;
-  return T('lbl_' + lbl.kind) + (t ? ' ' + T('timeout_in', { t }) : '') + ':';
 }
 function setOut(box, text, follow) {
   if (!box) return;
@@ -3022,14 +3031,6 @@ let BRANCH = null;      // active branch of the session tree, root -> leaf
 let BRANCH_CUT = 0;     // entries before this index are not rendered yet
 let FRONTIER = null;    // the marker: a button, then the static label
 
-function branchOf(data) {          // walk leaf -> root: the branch pi is on
-  const by = new Map();
-  for (const e of (data && data.entries) || []) if (e.id) by.set(e.id, e);
-  const out = []; const seen = new Set();
-  let cur = data && data.leafId;
-  while (cur && by.has(cur) && !seen.has(cur)) { seen.add(cur); out.push(by.get(cur)); cur = by.get(cur).parentId; }
-  return out.reverse();
-}
 function setupFrontier(hasHidden) {
   if (FRONTIER) { FRONTIER.remove(); FRONTIER = null; }
   BRANCH = null; BRANCH_CUT = 0;
@@ -3060,6 +3061,14 @@ function toTop() {          // the very top of the chat, so the marker's 12px to
   chat.scrollTop = 0;       // (moving the reader on purpose: the pin must let go)
 }
 function loadOlder() {
+  function branchOf(data) {          // walk leaf -> root: the branch pi is on
+    const by = new Map();
+    for (const e of (data && data.entries) || []) if (e.id) by.set(e.id, e);
+    const out = []; const seen = new Set();
+    let cur = data && data.leafId;
+    while (cur && by.has(cur) && !seen.has(cur)) { seen.add(cur); out.push(by.get(cur)); cur = by.get(cur).parentId; }
+    return out.reverse();
+  }
   if (!FRONTIER || FRONTIER.disabled) return;
   FRONTIER.disabled = true; FRONTIER.textContent = T('compact_loading');
   // the marker comes up to meet the reader: the chunk lands right under it and
@@ -4203,8 +4212,8 @@ const myMsgs = () => [...chat.querySelectorAll('.msg.user')];
 // wide cap is what fills two of them.
 const EXCERPT_NARROW = 90, EXCERPT_WIDE = 200;
 function navWide() { return window.matchMedia('(min-width: 761px)').matches; }
-function navCap() { return navWide() ? EXCERPT_WIDE : EXCERPT_NARROW; }
 function navExcerpt(el) {
+  function navCap() { return navWide() ? EXCERPT_WIDE : EXCERPT_NARROW; }
   const md = el.querySelector('.md');
   const t = (md ? md.textContent : el.textContent).replace(/\s+/g, ' ').trim();
   if (t) {
@@ -4224,6 +4233,25 @@ function navHidden() {
   return BRANCH ? BRANCH.slice(0, BRANCH_CUT).filter(e => e.type === 'message').length : -1;
 }
 function buildNav() {
+  function jumpToMsg(el) {
+    if (!el || !el.isConnected) return;
+    // an upward move is a human scroll, so the pin lets go BEFORE the glide (the
+    // ResizeObserver and the scroll handler would otherwise yank the reader back
+    // down as soon as anything grows under them)
+    stickBottom = false;
+    closeNav();
+    const cr = chat.getBoundingClientRect(), r = el.getBoundingClientRect();
+    // the lead: a bubble header pins at top:10px and its plate reaches --radius
+    // (10px) ABOVE it, so landing flush with the chat's top edge parks the target's
+    // own bar under that plate — the pulse would point at a cut header. 24px leaves
+    // the bar and its rounded corners fully on screen.
+    const LEAD = 24;
+    chat.scrollTo({ top: Math.max(0, chat.scrollTop + (r.top - cr.top) - LEAD),
+                    behavior: 'smooth' });
+    updateFabs();
+    el.classList.add('jump');                      // the lightbox jump's pulse
+    setTimeout(() => el.classList.remove('jump'), 1400);
+  }
   navPop.innerHTML = '';
   const head = document.createElement('div');
   head.className = 'navhead';
@@ -4309,25 +4337,6 @@ function updateNav() {
   }
   if (navOpen()) { if (!on) closeNav(); else buildNav(); }
 }
-function jumpToMsg(el) {
-  if (!el || !el.isConnected) return;
-  // an upward move is a human scroll, so the pin lets go BEFORE the glide (the
-  // ResizeObserver and the scroll handler would otherwise yank the reader back
-  // down as soon as anything grows under them)
-  stickBottom = false;
-  closeNav();
-  const cr = chat.getBoundingClientRect(), r = el.getBoundingClientRect();
-  // the lead: a bubble header pins at top:10px and its plate reaches --radius
-  // (10px) ABOVE it, so landing flush with the chat's top edge parks the target's
-  // own bar under that plate — the pulse would point at a cut header. 24px leaves
-  // the bar and its rounded corners fully on screen.
-  const LEAD = 24;
-  chat.scrollTo({ top: Math.max(0, chat.scrollTop + (r.top - cr.top) - LEAD),
-                  behavior: 'smooth' });
-  updateFabs();
-  el.classList.add('jump');                      // the lightbox jump's pulse
-  setTimeout(() => el.classList.remove('jump'), 1400);
-}
 for (const id of ['navBtn', 'navFab']) {
   const b = $(id);
   if (b) b.onclick = () => { if (navOpen()) closeNav(); else openNav(); };
@@ -4391,12 +4400,6 @@ function updateAc() {
   acBox.classList.add('show');
 }
 $('input').addEventListener('input', () => { updateAc(); updateSendBtn(); autoGrow(); });
-function tryFocusInput() {
-  // mouse/keyboard only: on mobile autofocus would summon the keyboard
-  if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
-  const t = $('input');
-  if (!t.disabled) t.focus();
-}
 // the field hugs its text exactly: height = whole lines x line-height + padding,
 // so the frame grows and shrinks one full line at a time. Measuring in pixels
 // (scrollHeight + slack against px caps) is what left a half line visible and,
@@ -4510,15 +4513,6 @@ function renderChips() {
   });
 }
 function attachAdd(file) {
-  if (!file || !file.type || file.type.indexOf('image/') !== 0) return;
-  if (!canVision()) { warnMsg(T('attach_novision')); return; }
-  if (attachImgs.length >= ATTACH_MAX) { warnMsg(T('attach_max')); return; }
-  // FileReader→dataURL (not a blob: URL): the strict CSP ('self' data:)
-  // blocks blob: image loads in some browsers
-  const fr = new FileReader();
-  fr.onload = () => { loadAttachedImage(String(fr.result)); };
-  fr.onerror = () => warnMsg(T('attach_bad'));
-  fr.readAsDataURL(file);
   function loadAttachedImage(src) {
   const img = new Image();
   img.onload = () => {
@@ -4536,6 +4530,15 @@ function attachAdd(file) {
   img.onerror = () => warnMsg(T('attach_bad'));
   img.src = src;
   }
+  if (!file || !file.type || file.type.indexOf('image/') !== 0) return;
+  if (!canVision()) { warnMsg(T('attach_novision')); return; }
+  if (attachImgs.length >= ATTACH_MAX) { warnMsg(T('attach_max')); return; }
+  // FileReader→dataURL (not a blob: URL): the strict CSP ('self' data:)
+  // blocks blob: image loads in some browsers
+  const fr = new FileReader();
+  fr.onload = () => { loadAttachedImage(String(fr.result)); };
+  fr.onerror = () => warnMsg(T('attach_bad'));
+  fr.readAsDataURL(file);
 }
 function appendImgs(el, imgs) {
   for (const p of imgs) {
@@ -4588,13 +4591,13 @@ function lbCtxText() {
     `${lbIdx + 1}/${n} · ${owner && owner.__ts ? fmtTs(owner.__ts) : '—'}` +
     (txt ? ` · "${txt.slice(0, 64)}${txt.length > 64 ? '…' : ''}"` : '');
 }
-function lbCtxFade() {   // context strip fades out, swaps, fades in
-  const el = $('lbCtx');
-  el.style.opacity = '0';
-  clearTimeout(lbCtxT);
-  lbCtxT = setTimeout(() => { lbCtxText(); el.style.opacity = '1'; }, 200);
-}
 function lbSetIdx(i) {
+  function lbCtxFade() {   // context strip fades out, swaps, fades in
+    const el = $('lbCtx');
+    el.style.opacity = '0';
+    clearTimeout(lbCtxT);
+    lbCtxT = setTimeout(() => { lbCtxText(); el.style.opacity = '1'; }, 200);
+  }
   if (i === lbIdx) return;
   lbIdx = i; lbPreload(); lbArrows(); lbCtxFade();
 }
