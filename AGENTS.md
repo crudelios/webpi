@@ -145,6 +145,11 @@ not a promise:
   download, compare, write down what was compared. jsdiff's version is nowhere in the repo and
   not in the file (the minified build has no banner): it is 5.2.0 because that is the only
   published dist whose sha256 equals what we ship, so for that one the hash IS the proof.
+  A `.map` is **not shipped on purpose** (decided 2026-11-23): the shipped UMD is not minified
+  (the 18 line publishes no minified build), the trailer costs only a console line when devtools
+  is open, and shipping the published 228 KB map would put a dev-only file in the offline shell
+  cache. Stripping the trailer instead would make the file no longer the published artifact —
+  exactly the property the check exists to keep.
 - `node tools/uitest.mjs` with **no `--scenario` runs the core tier**, not the whole suite;
   `--scenario all` is a deliberate choice. Measured sequentially, 2026-11-23 (re-measured when
   `windows` joined the area tier, and re-measured after the nav and groups probes were added):
@@ -589,7 +594,10 @@ page asks: `GET /api/live_turn`.
   gutters), so no veil tuning hides it. A page-coloured cover plus a fake rounded closing
   band was built, measured and shipped — the user called it «terrível … muito mau mesmo e
   buggy» and asked for a revert (2025-11-15). The seam is accepted; do not re-attempt
-  without asking.
+  without asking. **Settled 2026-11-23, and it is not an open defect:** the thing the eye was
+  catching was answered a different way — the *release point* moved (`--padb` 2 px plus the
+  margin tail) and the veil later grew its second, solid layer. What stays forbidden is the
+  fake-band technique, not the complaint.
 
 ### Chrome: sidebar, header, menus, composer
 
@@ -949,6 +957,10 @@ page asks: `GET /api/live_turn`.
   only cures are moving the ⋯ to a sticky sibling with the SAME `top` or replacing
   `details > summary` — both land in the pin zone; measure with `--scenario pin` and `sep`,
   and ask the user first (this is the neighbourhood where a «clean» refactor cost a session).
+  **Decided 2026-11-23: leave it.** No user-visible defect is recorded anywhere in HISTORY; a
+  `<span role="button">` swap does not silence the axe rule (it reads roles, not tags); and the
+  bar's paint (plate, veil, radius, the `.kebab.open` lift) belongs to ONE element's
+  pseudo-elements, which a sticky sibling would have to split.
 
 ## Adding a language (i18n)
 
