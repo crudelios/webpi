@@ -77,6 +77,9 @@ Rules of the same rank as the table:
   see «known soft spots» in the harness section.
 - `node --check` sees syntax only — it cannot see a renamed or typo'd page global, and
   `lang`/`compact` exist because exactly that regression shipped. Only a run catches it.
+- **A cost quoted in the harness table is a measurement too**: if a run of yours changes a
+  scenario's cost, re-measure and update the table in the same commit. Three numbers in it had
+  drifted in one day (nav 33→35, groups 35→38, `all` 247→249 s).
 - **A written measurement must stay re-runnable**: if you claim «measured: N» in a doc,
   keep the probe or drop the claim. Three claims in the old file had already rotted.
 - **Restore by exact text or by git, never by `cp <snapshot> file`.** There IS a repository
