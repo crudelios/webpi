@@ -132,7 +132,7 @@ not a promise:
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · side 12 · drawer 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · sidebar collapse tiers · the drawer gestures |
 | compact 17 · windows 19 · resync 21 · reload 22 · net 25 | 17–25 | frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock |
-| push 31 · nav 33 · groups 35 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll · the bulk menu |
+| push 31 · nav 33 · groups 35 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
   npm artifact recorded in `tools/vendor.json` (package, version, the file inside the tarball,
@@ -1027,6 +1027,12 @@ any raw key, or any word of pi's that moved.
 - **The harness cannot separate pointer tiers**: this headless Chromium reports
   `(hover: none)` = true in EVERY configuration. Tier guards must be RELATIONAL plus a
   static read of `app.css`, never «40 px at 1200 px».
+- **A guard about OWNERSHIP must count owners.** The roll probes measured a roll's speed and
+  its resting state and never a mid-flight reversal: deleting the handover's `cancel` left
+  `groups`, `pin` and `sep` all green (2026-11-23) while a second animation was alive on the
+  same box. The invariant is «one animation owns a rolling box, and the newest roll lands it»,
+  so the probe counts `getAnimations().length` per frame — that is what makes `handoverOk`
+  false the moment a second owner exists.
 - **A green duration can coexist with a red speed**, and a green set of box measurements can
   coexist with «não anima»: measure the edge the eye is at (px/frame of the clip, frames
   whose edge is inside the window) and print the frame series, not one sample. A

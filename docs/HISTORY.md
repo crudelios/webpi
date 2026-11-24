@@ -3898,3 +3898,39 @@ Com o processo novo em pé, no directório real deste projecto (15 ficheiros, **
 Os 196 ms que citei eram o *parse* completo, sem o corte antecipado que a cache permitiu; na
 app o primeiro pedido já corta cedo e a cache do SO estava quente. A poupança visível aqui é
 ~12×, e maior com a cache do SO fria. Log sem *tracebacks*, nenhum ficheiro apagado.
+
+### (c) O *handover* de roll passa a ter um dono — e a mutação mostrou que nenhuma sonda o media (23-11-2026)
+
+`slideBody` (o corpo de uma bolha) e `rollGroup` (um grupo da barra lateral) escreviam cada
+um, à sua maneira, o mesmo par de regras: um roll novo **cancela** o que está em voo (é isso
+que permite inverter a meio a partir da altura onde o olho já está, em vez de saltar para uma
+altura nova) e **só o mais recente pode aterrificar** o finish (uma animação cancelada corrre
+na mesma o seu `finished` — rejeita, e as duas pontas do `.then` estão ligadas —, logo o roll
+velho volta a chamar; se agir, desfaz o novo). Passa a existir `rollHandover(store, tokKey,
+prev)`, que carimba o token, cancela o anterior e devolve a guarda `done(fn)`.
+
+**Não é uma poupança de linhas**: +6 no saldo, com um comentário de 11 linhas. O ganho é as
+regras terem um dono, porque o modo como isto se parte noutros bairros é sempre uma das duas
+regras mexida num sítio e não no outro. O **painel lateral fica fora, à razão**: o roll dele é
+um *transform* CSS mais um *timer*, não uma `Animation`, e `endSideRoll()` já é a porta única
+dele; dobrar a ajuda até lá significava mover um global documentado (`sideRollTok`) sem ganho.
+
+**O achado verdadeiro veio da mutação, e não é da app:** apaguei o `cancel` do *handover* e
+corri `groups pin sep` — **ficaram todos verdes**. As sondas de roll medem a velocidade do
+*clip*, a monotonicidade e o estado de repouso; nenhuma exercita uma inversão a meio. Cobertura
+oca, descoberta pela única maneira que a descobre. Por isso o `groups` ganhou uma guarda que
+**conta donos** (`getAnimations().length` por frame), que é a forma directa da invariant:
+
+    app correcta: 0px/1a 60/1a 120/1a 180/1a 240/1a 300/1a 300/1a 258/1a 216/1a 175/1a 133/1a 91/1a 50/1a 8/1a
+                  max animações simultâneas 1 · invertida em 180px · aterrou h=0 inline="" rolling=false anims=0 aria=false
+    MUTAÇÃO:      … 300/1a 300/2a 258/2a 216/2a 175/2a 133/2a 92/1a 50/1a 8/1a
+                  max animações simultâneas 2 → handoverOk=false, motionOk=false
+
+Repare-se que com a mutação a caixa continuou a mover-se e a aterrar bem — o *loop* velho
+morria ao fim de cinco frames. É exactamente por isso que as sondas de velocidade e de
+repouso nada viram: o dano era uma segunda dona viva a escrever a mesma propriedade, e só se
+vê contando donas.
+
+**Verificação:** app mudada → suite completa, **24/24 em 247 s**. *Harness* mudado →
+`groups side net bulk`, **4/4 em 101 s** (o passo novo abre e fecha grupos a meio do cenário;
+não contamina os vizinhos). A app restaurada por git após a mutação, *diff* byte-limpo.
