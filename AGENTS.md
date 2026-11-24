@@ -63,7 +63,7 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 | the layout, geometry or gestures of **one** region (chat, composer, drawer, sidebar, nav popup, kebab) | that region's scenario, one run | 6–38 s |
 | `static/vendor/**` (a library bump) | `python3 tools/vendorcheck.py` (provenance of what we ship, ~0.1 s); for marked also `tools/markdiff.mjs` then `tools/markshot.mjs`; `--scenario net` **only if the file name changed** (SHELL in sw.js) | ~1 min + the render probes |
 | behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 87 s |
-| `server.py`, protocol, SSE lifecycle, security guards, deletion, push | `tools/servercheck.py` (the confinement guards, 41 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
+| `server.py`, protocol, SSE lifecycle, security guards, deletion, push | `tools/servercheck.py` (the confinement guards, 44 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
 | a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, the EventHub ring) | `--scenario all` | 247 s |
 
 Rules of the same rank as the table:
@@ -161,7 +161,7 @@ set as a token no scenario matches — `core+windows` silently ran one scenario)
   `tools/pushcheck.py` verifies a VAPID signature the way a receiver would;
   `tools/check_i18n.mjs` the dictionaries; `tools/dupprobe.py` how much of app.js's narration
   is retyped from the docs.
-- `tools/servercheck.py` runs the security guards (41 checks, ~2 s, no browser): a real
+- `tools/servercheck.py` runs the security guards (44 checks, ~2 s, no browser): a real
   server.py in a /tmp sandbox with its own `sessions_dir` **and its own VAPID key** (the push
   store lives next to the key, so a sandbox that overrode only the sessions dir would write a
   subscription into a real install — `probe_harmless` compares the real one). Every destructive
@@ -439,6 +439,13 @@ page asks: `GET /api/live_turn`.
 - **The frontier.** `setupFrontier()` always puts a marker as the **first element of #chat**:
   a button while older turns are hidden (the count is what makes repeated clicks read as
   progress) and the static «início da conversa» once nothing is hidden — it never moves away.
+  `/api/session_times` answers `{times, tools, compactions}`: the same walk that produces the
+  per-toolCall durations also **counts the session's `compaction` entries** (the sidebar says
+  them in parentheses). A new route for the count would cost a second parse of a multi-megabyte
+  file; one comparison per line costs nothing. The count belongs to the FILE that was scanned:
+  the client keys it (`LAST_COMP`) and refuses to paint an answer about another session, and
+  `launch()` clears it. No parenthesis at all when the count is 0 — an empty bracket would be
+  chrome for a thing that never happened.
   `get_entries` returns the whole append-only tree, so walk `leafId → parentId` and use only
   that branch; each `compaction` entry carries `firstKeptEntryId`. A click scrolls to the
   very top and the chunk lands **right below the marker**. `loadOlder` takes `PAGE_MAX`

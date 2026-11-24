@@ -3934,3 +3934,44 @@ vê contando donas.
 **Verificação:** app mudada → suite completa, **24/24 em 247 s**. *Harness* mudado →
 `groups side net bulk`, **4/4 em 101 s** (o passo novo abre e fecha grupos a meio do cenário;
 não contamina os vizinhos). A app restaurada por git após a mutação, *diff* byte-limpo.
+
+### As compactações de uma sessão passam a dizer-se na barra lateral (23-11-2026)
+
+Pergunta do utilizador: «é fácil saber as compactações que uma sessão já teve?» — medido nos
+ficheiros reais, é trivial: cada sessão guarda entradas `type: "compaction"` com `timestamp`,
+`tokensBefore`, `firstKeptEntryId`, `summary`, `usage` e `details`. Nos ficheiros deste
+projecto: 5 compactações na sessão de 19-11, 4 na de 20-11, 2 nesta conversa. O que não
+existia era dizê-lo na app.
+
+Pedido: `Contexto: X% de 262k (1 compactação / N compactações)`, **sem parêntesis quando não
+há nenhuma**. Feito assim:
+
+- **servidor** — a contagem vai na varredura que *já existe*. `session_times()` é a única coisa
+  que lê o ficheiro todo em cada redraw, e a entrada `compaction` está no caminho: uma
+  comparação por linha. Uma rota nova custaria um segundo parse de vários megabytes.
+- **cliente** — `LAST_COMP = {key, n}`, pintado por `paintStats`, o único dono da linha. A
+  resposta pertence ao **ficheiro varrido**, não ao que está aberto nesse instante, por isso a
+  chave é comparada antes de pintar; `launch()` limpa-a. O parêntesis não aparece com 0, nem
+  sem resposta, nem para uma resposta doutra sessão. A palavra é chrome: `PL()` escolhe a forma
+  e a troca de idioma re-diz-ela, porque o swap já chama `paintStats`.
+
+    nav (35 s): "Contexto: 50.28% de 262.1k (2 compactações)" · 1: "(1 compactação)" ·
+                zero / sem resposta / doutro ficheiro: "Contexto: 50.28% de 262.1k"
+                idioma: "…(12 compactações)" → "Context: 50.28% of 262.1k (12 compactions)"
+    core (92 s): 13/13, com o consumidor de /api/session_times a passar três valores
+    servercheck (44 verificações): fixture compactado duas vezes dá 2; sem compactações dá 0;
+                as durações à volta de uma compactação continuam a aparecer
+
+**As duas mutações oponentes**, cada uma a matar a sua verificação nomeada:
+
+    MUTAÇÃO A (o contador nunca se mexe): FAIL compactions_counted — comp=0
+    MUTAÇÃO B (conta tudo o que é linha): FAIL compactions_none_says_zero — comp=3
+                                          FAIL compactions_counted — comp=5
+
+Um contador que nunca se move e um que conta tudo parecem ambos razoáveis numa verificação só;
+só o par os separa. Reposto por git, *diff* byte-limpo.
+
+**Nota honesta sobre o número do rodapé:** o parêntesis só aparece quando o `server.py` for
+reiniciado — o processo em curso ainda executa o código anterior, e reiniciá-lo mata esta
+sessão. Os dados do topo desta entrada vêm dos ficheiros, lidos com `python3` directamente:
+`grep -c '"type": "compaction"' <ficheiro.jsonl>` continua a ser a porta de linha de comandos.
