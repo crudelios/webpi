@@ -64,7 +64,7 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 | `static/vendor/**` (a library bump) | `python3 tools/vendorcheck.py` (provenance of what we ship, ~0.1 s); for marked also `tools/markdiff.mjs` then `tools/markshot.mjs`; `--scenario net` **only if the file name changed** (SHELL in sw.js) | ~1 min + the render probes |
 | behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 87 s |
 | `server.py`, protocol, SSE lifecycle, security guards, deletion, push | `tools/servercheck.py` (the confinement guards, 44 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
-| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, the EventHub ring) | `--scenario all` | 247 s |
+| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, the EventHub ring) | `--scenario all` | 249 s |
 
 Rules of the same rank as the table:
 
@@ -132,7 +132,7 @@ not a promise:
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · side 12 · drawer 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · sidebar collapse tiers · the drawer gestures |
 | compact 17 · windows 19 · resync 21 · reload 22 · net 25 | 17–25 | frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock |
-| push 31 · nav 33 · groups 35 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu |
+| push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
   npm artifact recorded in `tools/vendor.json` (package, version, the file inside the tarball,
@@ -144,7 +144,8 @@ not a promise:
   published dist whose sha256 equals what we ship, so for that one the hash IS the proof.
 - `node tools/uitest.mjs` with **no `--scenario` runs the core tier**, not the whole suite;
   `--scenario all` is a deliberate choice. Measured sequentially, 2026-11-23 (re-measured when
-  `windows` joined the area tier): **`core` = 87 s (13 guards), `all` = 247 s (24 guards), one
+  `windows` joined the area tier, and re-measured after the nav and groups probes were added):
+  **`core` = 87 s (13 guards), `all` = 249 s (24 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
