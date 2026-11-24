@@ -10,7 +10,7 @@
 #   tools/check.sh area <scenario>|<a+b>  one region's layout/gestures (nav, side, …)
 #   tools/check.sh behaviour            events, rendering, scroll pins, live turn  (core)
 #   tools/check.sh server               server.py / protocol / security (syntax + what you name)
-#   tools/check.sh global               a page-global or shared machinery  (all 23)
+#   tools/check.sh global               a page-global or shared machinery  (all 24)
 #
 # Nothing here restarts anything: restarting server.py kills the pi this session runs
 # inside (AGENTS.md, "never kill pi blindly").
@@ -58,6 +58,9 @@ case "$CLASS" in
     echo "class: server.py / protocol / security"
     syntax
     echo "  no restart here: it would kill this pi. Do it deliberately, telling the user."
+    # the confinement guards, over a sandbox server.py: no browser, ~10s, and it
+    # kills only the child it started (tools/servercheck.py)
+    python3 tools/servercheck.py
     if [ -n "$NAME" ]; then node tools/uitest.mjs --scenario "$NAME" $EXTRA; fi
     echo "  push path: python3 tools/pushcheck.py   ·   the fold: python3 tools/live_fold.py"
     ;;

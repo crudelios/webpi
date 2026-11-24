@@ -176,3 +176,13 @@ completa: o mesmo, **23 guardas verdes em 224 s**.
 **Nota posterior (mesmo dia).** As contagens deste documento (23 cenários / 224 s) eram
 verdadeiras à hora em que foi escrito; a suite tem agora **24 cenários e 247 s** (entrou
 `windows`, 19 s, no tier `area`). A tabela viva dos custos está no `AGENTS.md`.
+
+---
+
+**Nota posterior (2026-11-23, mais tarde no mesmo dia).** O item H.1 estava ultrapassado
+quando este documento foi lido: **há repositório git** (`main`, primeiro commit `84c043d`,
+50 ficheiros; `.gitignore` cobre `webpi.log`, `webpi.pid`, `config.json`, `old_logs/`,
+`__pycache__/`). Isto muda a forma de trabalhar descrita no H.1 — «restaurar é trabalho
+manual» passou a ter porta mais barata, e o `AGENTS.md` diz agora qual: *commitar antes de
+matar*; `git checkout -- <ficheiro>` desfaz o ficheiro **inteiro**, incluindo o trabalho da
+vez. O que se mantém é a regra dentro de uma mesma vez: repor por texto exacto.

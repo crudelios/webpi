@@ -3654,3 +3654,65 @@ Verificação: `node --check`; `net nav groups bulk composer lang` **6/6 em 126 
 seis porque são os que leem `app.js`/`app.css`/`sw.js` como TEXTO (linhas 1810/1823/3426/
 4050/4659/4788/5467/5765 do harness), que é a única forma de um corte de comentário partir
 algo.
+
+## 2026-11-23 — `tools/servercheck.py`: as guardas de segurança passam a ter corrida, e a primeira apanha um buraco
+
+**O vazio.** O harness conduz o cliente através do browser; nenhum cenário nomeia
+`/api/delete_session`, `/api/browse`, `/api/mkdir`, `/api/stop` ou `/api/sessions`, e nenhum
+nomeia `commonpath` nem `realpath`. É exactamente no verbo destrutivo que o `AGENTS.md`
+descreve mais maquinaria (realpath dos dois lados → `commonpath` → só `*.jsonl` dentro da
+raiz → symlink que resolve para fora recusado → directório recusado → `force: true` para a
+sessão em curso, com o pi parado antes do unlink). Nada disso tinha sido alguma vez
+executado. Forma copiada do `tools/live_fold.py`: `server.py` verdadeiro numa caixa de
+ `/tmp`, conduzido por HTTP cru, sem browser.
+
+**35 verificações verdes.** As que interessam ao desenho de segurança:
+
+- `Host: evil.example` → 403 (anti DNS-rebinding); `Origin: https://evil.example` num POST
+  → 403; `Origin` de loopback → 200, porque é o túnel que fabrica a origem de loopback e, com
+  ela, o service worker e o push;
+- `/static/../server.py` e `/static/../config.json` → 404 e **sem fonte no corpo**;
+- `session_times`: um ficheiro fora da raiz **não vaza** (o marcador `tc-OUTSIDE-LEAK` não
+  aparece na resposta), `/etc/passwd` não é `.jsonl` → nada devolvido, e o ficheiro legítimo
+  responde com os seus 2000 ms — porque uma guarda que só sabe recusar nunca apanha um
+  confinamento partido para o lado contrário;
+- `delete_session`: não-`.jsonl`, fora da raiz, symlink para fora, directório chamado
+  `adir.jsonl`, caminho absoluto → recusados, **e a vítima continua viva** em cada caso; o
+  legítimo apaga; a sessão ACTIVA sem `force` → 409 `active_session` e o ficheiro fica; com
+  `force` → apaga, `stopped: true`, e o bridge morre mesmo (verificado por `/api/status`);
+- corpo: `Content-Length: banana` → 400; 9 MB → 400 **respondido antes de os bytes serem
+  lidos** (a asserção manda só 1 MB dos 9 e mesmo assim há resposta);
+- push: `http://`, literal de IP, `.local`, `[::1]` → 400; endpoint verdadeiro → 200;
+- `/api/browse` e `/api/mkdir`: **abertos por desenho** — asserido, para que uma futura
+  «simplificação» que os confinar seja apanhada — e o `browse` continua a exigir `Host` de
+  loopback (403 com Host falso). O `name` do `mkdir` não pode levar separador: `../evil` →
+  400 e nada criado fora; `já existe` → 409.
+
+**O achado (`body_negative_length_answers`).** `Content-Length: -5` passava pelo guarda de
+parse (que só apanhava o não-inteiro) e o tecto, e ia ter a `self.rfile.read(-5)`:
+`ValueError: read length must be non-negative or -1` em `server.py:876`, o thread do pedido
+morria, o cliente **não recebia resposta nenhuma**, e o *traceback* caía na `webpi.log` — que
+é o instrumento com que se lê uma reconexão. Num POST do cliente isto arma o *timeout* de
+15 s, a repetição e o resto. Não é buraco de segurança (o limite é o *bind* de loopback e o
+guarda de `Host`/`Origin`); é um buraco na guarda **documentada**. Um `if length < 0:` fecha-o.
+Prova de que morde: guarda removida → exatamente `35 checks, 1 failed — body_negative_length_answers`;
+reposta → 35/35.
+
+**Higiene da sonda, escrita como verificação (`probe_harmless`).** O `PushHub` guarda o
+`push.json` **ao lado da chave VAPID** (`~/.config/webpi/` por omissão): uma caixa que só
+sobrescrevesse `sessions_dir` teria escrito uma subscrição na instalação **real**. A caixa
+sobrepõe os dois e a sonda compara o armazém real antes/depois. E não toca em nada que não
+tenha lançado: três servidores de caixas `/tmp/webpi_liverace_*` de há 28 h (órfãos, `ppid=1`,
+cwd apagado) estavam agarrados às portas — mortos por PID explícito, com o padrão exacto do
+caminho impresso antes de cada `kill` (a mesma forma da regra do `webpi.sh stop`).
+
+**Contagens que apodreceram (o item 4 da revisão):** `tools/check.sh` dizia «the whole suite
+(all **23**)» — são 24 desde que entrou `windows`; e `docs/AUDIT.md` §H.1 ainda dizia
+«`git init` — adiado pelo utilizador», quando o repositório existe desde `84c043d` nesse
+mesmo dia. O `check.sh` passa também a correr `tools/servercheck.py` na classe `server`, e o
+`AGENTS.md` nomeia a sonda na linha da tabela de verificação e na lista de sondas.
+
+Verificação: `python3 -m py_compile server.py`; `tools/servercheck.py` **35/35**, mais a
+mutação acima; nada foi reiniciado — a correção do `_read_body` só vale para o processo que
+corre quando o `server.py` for reiniciado (e reiniciar mata o pi desta sessão, por isso fica
+para o utilizador decidir a altura).
