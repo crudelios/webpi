@@ -586,17 +586,14 @@ let LAST_ST = [false, null, null];   // last updateStatus args (for live languag
 let LAST_STATS = null;               // last get_session_stats answer (same reason: those
                                      // two lines of session numbers are words WE draw)
 let liveAssistantEl = null, liveText = '';
-// The first history draw of a session, and the live things born before it: a live thing is
-// BORN PARKED while no history has been drawn, and the redraw attaches it after the history,
-// in creation order (the doors and why nothing is buffered: AGENTS, "the live turn" and "a
-// refresh parks live things"). Measured against a real pi (a throwaway RPC probe polling
-// get_messages every 700ms through a whole turn): the assistant message a turn is still
-// writing is NOT in that answer — every answer during the turn ends with the turn's USER
-// message. So a refresh mid-turn used to strand the partial bubble: the wipe detached it,
-// liveAssistantEl went on pointing at a detached node, the streamed text kept arriving into
-// nothing, and the reader saw «nada até à bolha seguinte». The 🗜 and busy lines had the same
-// bug in mirror: raised before the redraw, they landed ABOVE the history, at the top of the
-// chat.
+// The first history draw of a session, and the live things born before it (the doors, and
+// why nothing is buffered: AGENTS, "the live turn" and "a refresh parks live things").
+// Measured against a real pi (a throwaway RPC probe polling get_messages every 700ms through
+// a whole turn): the assistant message a turn is still writing is NOT in that answer. So a
+// refresh mid-turn used to strand the partial bubble: the wipe detached it, liveAssistantEl
+// went on pointing at a detached node, the streamed text kept arriving into nothing, and the
+// reader saw «nada até à bolha seguinte». The 🗜 and busy lines had the same bug in mirror:
+// raised before the redraw, they landed ABOVE the history, at the top of the chat.
 let chatDrawn = false;
 let liveMsgEls = [];            // live elements of this turn, in creation order
 let restoreAsked = false;       // the ONE question per draw to /api/live_turn (restoreLiveTurn)
@@ -1408,14 +1405,12 @@ function updateStatus(running, cwd, sessionPath) {
   if (cwd) {
     activeCwd = cwd; activeSession = sessionPath || null;
     markActiveSession();          // the sidebar follows the truth without a redraw
-    // The active session's name is TWO things: where it runs and which file it is.
-    // the NAME of the session is the file it is saved in, and nothing else: the
-    // directory moved out of it (asked 2025-11-26: «no nome da sessão tira o
-    // directório. Mete o nome do directório, sem ser a negrito, logo abaixo de
-    // «sessões neste diretório»») — it belongs to the list of sessions, whose rows
-    // are exactly the sessions of that directory, and it is painted there by
-    // renderSessions(). esc() stays: this box was textContent once, and a file name
-    // with markup in it must not become markup.
+    // This box names the FILE and nothing else: the directory moved out of it (asked
+    // 2025-11-26: «no nome da sessão tira o directório. Mete o nome do directório, sem ser a
+    // negrito, logo abaixo de «sessões neste diretório»») — it belongs to the list, whose rows
+    // are exactly that directory's sessions, and renderSessions() paints it there. esc()
+    // stays: this box was textContent once, and a file name with markup in it must not
+    // become markup.
     $('activeInfo').innerHTML = sessionPath ? esc(sessionPath.split('/').pop())
                                             : `(${esc(T('new_file'))})`;
   }
@@ -1437,18 +1432,17 @@ function pressAction(el, fn) {
   let pending = null, armed = false;
   const drop = () => { if (pending) { window.removeEventListener('click', pending, true); pending = null; } };
   el.addEventListener('pointerdown', e => {
-    // ONE press, one action. A touch tap can also bring its COMPAT mouse sequence
-    // (pointerdown/pointerup of pointerType 'mouse', then click), and preventDefault on
-    // the touch pointerdown does not stop it — only preventDefault on touchstart does,
-    // and this element has no touch listener. Chromium sends that tail whenever it likes
-    // (measured: the header glyph's tap toggled twice — open then shut — in 1 run of 3,
-    // and the next step then found a CLOSED menu at x=-32). On the phone that is the same
-    // symptom the user reported on a mouse: the menu appears and vanishes at once.
-    // The compat pointerdown is recognised by the one-shot blocker the previous press's
-    // pointerup installed: it exists exactly while that press's click is still expected,
-    // so no time window is involved (the banned boolean+400ms shape). The hole this
-    // leaves is narrow and self-healing: a real *mouse* press within that window (the
-    // click usually lands in <350ms, the blocker also dies at 1200ms) is ignored.
+    // ONE press, one action (the door itself: AGENTS, "pressAction"). A touch tap can also
+    // bring its COMPAT mouse sequence, and preventDefault on the touch pointerdown does not
+    // stop it — only preventDefault on touchstart does, and this element has no touch
+    // listener. Chromium sends that tail whenever it likes (measured: the header glyph's tap
+    // toggled twice — open then shut — in 1 run of 3, and the next step then found a CLOSED
+    // menu at x=-32). On a phone that is the same symptom the user reported on a mouse: the
+    // menu appears and vanishes at once. The compat pointerdown is recognised by the one-shot
+    // blocker the previous press's pointerup installed, so no time window is involved (the
+    // banned boolean+400ms shape). The hole is narrow and self-healing: a real *mouse* press
+    // inside that window (the click usually lands in <350ms, the blocker dies at 1200ms) is
+    // ignored.
     if (pending && e.pointerType === 'mouse') return;
     e.stopPropagation();
     if (e.pointerType === 'touch') e.preventDefault();   // no ghost click, no drag-scroll
@@ -2691,26 +2685,19 @@ function reSnapLiveBoxes() {
   const toggle = () => { bulkByMouse = false;   // a press is the finger's own act
     if ($('bulkMenu').classList.contains('show')) hideKMenus(); else openBulkMenu(); };
   pressAction(btn, toggle);
-  // On a mouse the menu also opens on HOVER: it is a glyph with four verbs under it,
-  // and hunting the exact pixel of a 22px button every time is the annoying part of
-  // this design. The gate is the pointer's TYPE, never a media query — a media query
-  // is a guess about the device (and in this harness `(hover: none)` matches in every
-  // configuration, so a path gated on it could never be exercised), while pointerType
-  // is a measured fact per event. A finger's hover (touch/pen) must never open it: on
-  // a phone the finger that lands on the glyph IS the press, and opening on the way in
-  // would be a phantom. Leaving closes only a hover-opened menu: a press is a
-  // deliberate act and keeps its three doors (choosing a row, a click outside, Esc).
-  // HOVER, DESKTOP ONLY, ON THE BUTTON'S OWN AREA — and nothing else (asked 2025-11-21;
-  // the rule and its doors: AGENTS, "the kebab (⋯) and the bulk menu").
+  // Opens on HOVER for a mouse only, and only on the button's own area (the rule and its
+  // doors: AGENTS, "the kebab (⋯) and the bulk menu"; asked 2025-11-21, because hunting the
+  // exact pixel of a 22px button every time is the annoying part of this design).
+  // The gate is the event's pointerType, never a media query: a media query is a guess about
+  // the device, and this headless Chromium reports `(hover: none)` in EVERY configuration, so
+  // a path gated on it could never be exercised. A finger's hover must never open it: on a
+  // phone the finger that lands on the glyph IS the press.
   // Why not pure CSS (`.hbwrap:hover #bulkMenu` + a 150ms `transition-delay` on the closed
   // state)? It would cover the open and the delayed close, but not the positioning the user
   // also asked for — centre the panel on the glyph, keep its right edge 8px off the window
   // when it does not fit, snap both edges to the device grid — which needs the glyph's rect;
   // and on touch `:hover` sticks to the tapped element, so the CSS open state would survive
-  // a `hideKMenus()`. The gate is therefore the event's pointerType, never a media query: a
-  // media query is a guess about the device (this headless Chromium reports `(hover: none)`
-  // in EVERY configuration, measured), pointerType is a fact per event — and a finger's hover
-  // must never open it. MEASURED by the `bulk` scenario (a real CDP touch tap): the tap's
+  // a `hideKMenus()`. MEASURED by the `bulk` scenario (a real CDP touch tap): the tap's
   // COMPAT MOUSE TAIL re-enters the control ~500ms after the finger left and there is NO
   // `mousemove` in that sequence — which is how an "open on pointerenter" door let a menu the
   // user had just closed pop open again («fecha e abre-se sozinho»). The discriminator is the
@@ -2721,10 +2708,8 @@ function reSnapLiveBoxes() {
   // glyph — whose behaviour depended on who won the hit test in that band: measured by the
   // user, entering that band from the SIDE fired `pointerenter` while entering the very same
   // band from BELOW did not.
-  // The box test is not decoration: the button grows its hit area with an invisible ::before
-  // halo for fingers (the kebab's trick, `@media (hover: none)`), and a halo must extend the
-  // TOUCH target, never the hover area — the user asked that hovering 8px under the glyph
-  // does nothing.
+  // The box test: the ::before halo extends the TOUCH target, never the hover area — the user
+  // asked that hovering 8px under the glyph does nothing.
   const overOwnBox = (el, e) => {
     const r = el.getBoundingClientRect();
     return e.clientX >= r.left && e.clientX <= r.right &&
@@ -2771,22 +2756,16 @@ function lastConv() {
   }
   return null;
 }
-// History is born CLOSED (that is how a session file reads), so a redraw of the
-// chat delivered the one bubble the reader actually meets — the tail, often a
-// tool still running — shut, while the same bubble live on screen was open until
-// it left the view. One door after every redraw: the tail bubble is open, and so
-// is any tool/reasoning bubble at least partly on screen; the observer takes them
-// back as they slide out. Bubbles the human opened or closed by hand keep their
-// owner (__user), and «💭 raciocínio sempre visível» is never touched.
-// The redraw paints history CLOSED; whatever the reader actually meets must come
-// back open. The walk goes BOTTOM-UP and stops at the first bubble that is entirely above
-// the visible band (the rule and its doors: AGENTS, "a redraw re-opens what the live chat
-// had open"). That order is not a style, it is what makes the decisions stable: opening a
-// bubble adds height BELOW every element still undecided. A top-down walk opened the first
-// card in the band, pushed the two below it out of the band it was still measuring, and left
-// those shut (reported: «uns no meio ficam colapsados e outros acima expandidos»). Each step
-// measures fresh layout — the open materializes the body, so the height read is not the 37px
-// of a shut card — and re-lands the pin before the next step.
+// History is born CLOSED, so a redraw delivered the one bubble the reader actually
+// meets — the tail, often a tool still running — shut. One door after every redraw
+// (the rule, the observer that takes the bubbles back, and what __user protects:
+// AGENTS, "a redraw re-opens what the live chat had open").
+// BOTTOM-UP is not a style, it is what makes the decisions stable: opening a bubble adds
+// height BELOW every element still undecided. A top-down walk opened the first card in the
+// band, pushed the two below it out of the band it was still measuring, and left those shut
+// (reported: «uns no meio ficam colapsados e outros acima expandidos»). Each step measures
+// fresh layout — the open materializes the body, so the height read is not the 37px of a
+// shut card — and re-lands the pin before the next step.
 function syncOpenBubbles() {
   const cr = chat.getBoundingClientRect();
   let opened = 0;
@@ -3316,19 +3295,17 @@ function reattachLiveMsg() {
   // markdown is exactly the hole this fell into (regression of 2025-11-21, reproduced by
   // --scenario resync: the same words twice and a «raciocínio» after the final text).
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
-  // How far back the file's copy of a live part can sit: the TURN that was open when this
-  // page fell behind — everything after this turn's own user bubble (the tiers and their
+  // How far back the file's copy of a live part can sit: the open TURN (the tiers and their
   // floors: AGENTS, "re-anchor dedupe"). The window used to be the LAST 12 children, justified
   // by «a live part can only duplicate the message pi finished inside the gap». True of the
   // MESSAGE, FALSE of the PART: one message is spread over a text bubble, a reasoning bubble
-  // and a dozen tool cards, so a part written early in a long turn sits deeper than 12 and its
-  // copy was simply invisible — the phone drew the answer and then, UNDER it, a whole reasoning
-  // bubble the file already had (2025-11-22; --scenario resync now reproduces it: «2
-  // raciocínios, a última é o raciocínio, 21 bolhas do fim»). The file's own copy did not move:
-  // only the walk changed. Depth costs evidence: the deep tier matches EXACT only, never
-  // prefix/suffix, because a match 20 bubbles back is a coincidence, not the gap this page
-  // fell through. A short live fragment stays on the screen however many twins it has deeper
-  // down (a stray duplicate is the lesser evil; lost text is not).
+  // and a dozen tool cards, so a part written early sits deeper than 12 and its copy was
+  // simply invisible — the phone drew the answer and then, UNDER it, a whole reasoning bubble
+  // the file already had (2025-11-22; --scenario resync reproduces it: «2 raciocínios, a
+  // última é o raciocínio, 21 bolhas do fim»). The file's copy did not move: only the walk
+  // changed. Depth costs evidence because a match 20 bubbles back is a coincidence, not the
+  // gap this page fell through; a short live fragment stays on screen however many twins it
+  // has deeper down (a stray duplicate is the lesser evil; lost text is not).
   const NEAR_WINDOW = 12, TURN_CAP = 400;
   const kids = [...chat.children];
   let from = 0;
@@ -3420,17 +3397,12 @@ function reattachLiveMsg() {
 // (reported: «a bolha onde está a ser criada a conversa começa a meio»). The bridge has been
 // watching pi's whole time and folds those deltas (LiveFold in server.py); this asks for the
 // fold and replays it through the SAME live functions a delta uses, so the result is
-// indistinguishable from having been there.
-// Guards: only for a turn the state says is open, only after a draw, and ONE question per
-// draw (`restoreAsked`) so a poll of a quiet turn does not knock every few seconds — the
-// whole set of doors: AGENTS, "the live turn". There is deliberately NO "we already have
-// live content" guard here: on a reload the SSE reconnects and pi's ongoing deltas reach the
-// new page BEFORE the fold answer lands, so the bubble already exists by then and that guard
-// used to throw the answer away. It is MERGED now, block by block, by contentIndex: the fold
-// holds the WHOLE content block and this page has its TAIL, so the fold's text either equals
-// ours or is ours with the missing front glued on, never the other way. When the two do not
-// line up, ours stays: taking words off the screen while pi writes them is the one thing this
-// machinery may not do.
+// indistinguishable from having been there (all the doors: AGENTS, "the live turn").
+// There is deliberately NO "we already have live content" guard here: on a reload pi's
+// ongoing deltas reach the new page BEFORE the fold answer lands, so the bubble already
+// exists by then and that guard used to throw the answer away. The merge below is by
+// contentIndex, and when the two texts do not line up OURS stays: taking words off the
+// screen while pi writes them is the one thing this machinery may not do.
 function foldMerge(ours, theirs) {
   const a = ours || '', b = theirs || '';
   if (b.length > a.length && b.replace(/\s+$/, '').endsWith(a.replace(/\s+$/, ''))) return b;
@@ -4833,11 +4805,10 @@ const GROUPS = [['grpSessions', 'webpi:secSessions'], ['grpOptions', 'webpi:secO
 // variavel, genero 15px/frame maximo». Both halves of that are measured: SLIDE_EASE peaks at
 // 2.50x its own average (it hands over most of the distance in the first frames — exactly
 // where the reader is), and one flat duration spends the same milliseconds on the part of the
-// body below the sidebar's fold, where nobody can see it. So the roll is built from TWO
-// segments with explicit frame budgets. 15px/frame is the number the user proposed; what ships
-// is DOUBLE that («esta a dar, mas podes colocar 2x mais rapido»), with the mechanism
-// unchanged — one token, and the guard reads it from this file so the ceiling it tolerates
-// moves with it.
+// body below the sidebar's fold, where nobody can see it. 15px/frame is the number the user
+// proposed; what ships is DOUBLE that («esta a dar, mas podes colocar 2x mais rapido»), with
+// the mechanism unchanged — one token, and the guard reads it from this file so the ceiling it
+// tolerates moves with it.
 const GROUP_MAX_PX_PER_FRAME = 60, GROUP_TAIL_SPEEDUP = 3, GROUP_ROLL_MAX_MS = 1100;
 // the shortest roll worth animating. It is NOT the chat's SLIDE_MS: at 60px/frame a 426px body
 // wants 118ms, and borrowing the bubble's 200ms floor made every group shorter than ~600px of

@@ -3611,3 +3611,46 @@ Verificação: `node --check`; `--scenario core` corrido **duas vezes**, 0 `PROB
 `--scenario windows` 7/7 flags (19 s, e é o que atravessa o `onBridgeEvent` real, porque fala
 com o bridge e não com `handlePiEvent` injectado); e `--scenario all` **24/24 em 247 s** — o
 mesmo total de antes, por isso o movimento não custe nada para correr.
+
+## 2026-11-23 — sonda de duplicação (`tools/dupprobe.py`) e o que ainda sobrepõe
+
+**A ferramenta nasceu de um erro meu.** Para medir «quanto do comentário é o AGENTS
+reescrito» escrevi um *probe* descartável que reconstruía o conjunto de *7-grams* dos docs
+(≈50 000 entradas, com `norm(docs)` repetido) **dentro do ciclo por linha**. Com um
+`HISTORY.md` de 3 400 linhas isto é quadrático: esteve **cinco horas** a pensar num trabalho
+de 0,06 s. A versão fixa, agora em `tools/dupprobe.py`, constrói o conjunto **uma vez** e
+corre em 0,064 s. Como o número está escrito neste ficheiro (266 → 247), a sonda passou a
+ferramenta: é a porta para a afirmação se voltar a ser feita.
+
+O que a sonda conta: `app.js` tem 384 blocos de comentário, **241 linhas** partilham ≥7
+palavras normalizadas com os docs, 67 blocos com ≥2 dessas linhas.
+
+O corte desta vez não foi «encurtar comentários»: foi tirar **auto-duplicação** — a mesma
+regra escrita duas vezes no mesmo bloco. Três casos reais:
+
+- `syncOpenBubbles`: «History is born CLOSED … one door after every redraw» dito e logo a
+  seguir «The redraw paints history CLOSED; whatever the reader actually meets must come
+  back open»;
+- *hover* do ⋯: a justificação `pointerType` vs *media query* escrita **duas vezes** com
+  palavras quase iguais, a 15 linhas de distância;
+- o nome da sessão activa: «The active session's name is TWO things…» e logo «the NAME of the
+  session is the file it is saved in, and nothing else».
+
+9 blocos reescritos, −29 linhas, 247 → 241. **Parei aqui de propósito e digo porquê:** o que
+sobra são na sua maioria **registos** (citações do utilizador, datas, «measured 0.406px»,
+«1 run of 3»), que é onde a casa quer que vivam; e a métrica de 7 palavras não distingue
+registo de retratamento — encurtar mais seria reescrever prosa para agradar à sonda, o que
+piora o vocabulário dos comentários. A sonda imprime os blocos; quem decide é um humano.
+
+**Nenhuma prova se perdeu, e isso foi verificado, não suposto:** do *diff*, cada citação
+«…», data, *backtick*, número com unidade e `--scenario X` das linhas removidas foi procu-
+rado no ficheiro actual e no `AGENTS.md`; **0** desapareceram. O verificador teve um falso
+positivo meu (procurava o token **com** a pontuação de envoltura — `«💭 raciocínio sempre
+visível»`, `` `restoreAsked` `` — quando no código essas menções não a têm), o que é a
+lição inversa da mesma regra: uma verificação conta pelo que procura, não pelo que queria
+encontrar.
+
+Verificação: `node --check`; `net nav groups bulk composer lang` **6/6 em 126 s** — estes
+seis porque são os que leem `app.js`/`app.css`/`sw.js` como TEXTO (linhas 1810/1823/3426/
+4050/4659/4788/5467/5765 do harness), que é a única forma de um corte de comentário partir
+algo.
