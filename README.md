@@ -41,8 +41,15 @@ is web push (off by default).
   press would do right now.
 - **Installable on the phone** (PWA): drawer with swipe gestures, thumb-sized
   targets, no iOS input zoom.
+- **Two windows, one conversation**: the phone and the PC can be open on the same
+  session at the same time. A prompt typed in one lands in the other as it is
+  sent — images and all — and pi's answer streams into both, because there is one
+  pi process behind them. Taking over on the other device mid-turn needs no
+  refresh.
 - **An alert when pi answers**: chime and vibration while visible, a notification
-  when hidden, web push when the OS has frozen the page entirely.
+  when hidden, web push when the OS has frozen the page entirely. The alert is
+  per device, not per window — so a turn you finish at the desk still pings the
+  phone (opt-in, see *Web push*).
 - **Screen wake lock** while a turn runs, released the moment it ends.
 - **Enter sends, or Enter inserts a newline** — whichever you pick in the sidebar.
 
@@ -114,7 +121,9 @@ arrives, and the single outbound request in the app.
 `python3 tools/make_vapid.py` writes the signing key; set `"enabled": true` and
 restart. The sidebar switch appears only when the server says push is on, so a
 page can never turn this feature on by itself. The alert fires at the **end of a
-turn**, not at the end of a tool.
+turn**, not at the end of a tool, and it goes to **each subscribed device** —
+whoever drove the turn does not matter, so a reply that finished while the phone
+is in your pocket still pings it even though you typed at the desk.
 
 ## How it works
 
@@ -123,6 +132,9 @@ turn**, not at the end of a tool.
 - Commands go in as `POST /api/command`; every pi event comes back over SSE at
   `/api/events`, with a small event ring for surgical replay when the browser
   retries a link by itself.
+- There is **one pi process**, and every window subscribed to it sees the same
+  stream. A prompt typed in one window is echoed to the others tagged with the
+  sending window's id, which is what each window uses to ignore its own.
 - A session file does not contain the reply being written, so the bridge keeps a
   fold of the in-flight turn and the page asks for it. That is how a reload
   landing mid-answer shows the words that were already on screen.
