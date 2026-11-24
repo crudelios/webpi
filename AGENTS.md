@@ -102,6 +102,12 @@ retry → sessionReady's deliberate reload ~30 s later, a bomb that lands mid-wa
 whichever scenario runs then — do not silence it again), driving the *real* client with
 synthetic pi events. No model, no network.
 
+**The `core` tier never crosses a POST route.** It drives the client by *injecting* pi
+events into the page, so a green `core` says nothing about `/api/command`, `/api/launch`,
+`/api/beat` or `/api/delete_session` — proven by mutation on 2026-11-23 (deleting the
+`/api/command` dispatch left `core` 13/13 green and turned `windows` red with four flags
+false). Proof of a route = `tools/servercheck.py` or `--scenario windows`, never `core`.
+
 **One scenario breaks that rule on purpose.** `windows` boots a SECOND sandbox whose `pi_bin`
 is `tools/pi_settle.py` and opens a second page (a second CDP target, its own WebSocket). The
 claim it guards is a SERVER broadcast, and injecting an event inside one page proves nothing
@@ -131,7 +137,9 @@ not a promise:
   `--scenario all` is a deliberate choice. Measured sequentially, 2026-11-23 (re-measured when
   `windows` joined the area tier): **`core` = 87 s (13 guards), `all` = 247 s (24 guards), one
   `area` scenario ≈ 6–38 s.**
-  A mistyped name aborts at once with the list of real ones (an empty run reads as «all good»).
+  A mistyped name aborts at once with the list of real ones (an empty run reads as «all
+good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
+set as a token no scenario matches — `core+windows` silently ran one scenario).
 - `--shots` writes /tmp/webpi-ui-*.png (headless window frame eats ~87px of viewport:
   judge behaviour, not pixels), `--keep` leaves the sandbox for eyeballing,
   `--tail` prints the raw event log of the compat-mouse-tap probe.

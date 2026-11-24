@@ -3768,3 +3768,77 @@ Verificação: `net lang resync merge real` **5/5 em 43 s** logo a seguir à tro
 `--scenario all` **24/24 em 248 s** com `--shots` (a troca de renderizador é mudança de
 forma, por isso o tier inteiro, não o `core`). O `app.js` não mudou uma linha: só usa
 `marked.setOptions({breaks:true})` e `marked.parse()`, ambos vivos nas duas versões.
+
+## 2026-11-23 — `do_POST` (156 → dispatcher + 9 handlers) e a cache dos previews de sessão
+
+### A tabela do POST
+
+Onze… nove rotinas dentro de um `if route ==` de 156 linhas passaram a `on_beat`,
+`on_subscribe`, `on_unsubscribe`, `on_push_ack`, `on_launch`, `on_command`, `on_mkdir`,
+`on_stop`, `on_delete_session`. Movimento **byte a byte**: só a indentação mudou (corpo a
+12 → corpo a 8), e a contabilidade é asserção no script — as únicas linhas do original
+que deixaram de existir são os nove cabeçalhos `if route == "…":` (passaram a uma linha),
+e as 23 novas são todas ou tabela ou `def on_` ou comentário. Não havia um único
+`break`/`continue` no meio dos corpos, por isso não houve nada a converter (ao contrário
+do dispatcher do cliente, onde dois `break` de `case` tiveram de virar `return`).
+
+A primeira tentativa estava errada e a contabilidade disse-o **antes** de correr seja o
+que for: a linha final `self._json({"error": "not found"}, 404)` fazia parte do corpo da
+última rota, foi desindentada para nível de `class` e duplicada; o sandbox nem subiu
+(`NameError: name 'self' is not defined`, linha 1163). Refeito do snapshot com o corte
+na âncora certa.
+
+### O achado caro: `core` nunca atravessou uma rota POST
+
+Tirei a linha de dispatch do `/api/command` e corri o `core` para provar que a verificação
+morde. **Ficou 13/13 verde.** O tier `core` conduz o cliente *injentando* eventos pi no
+`handlePiEvent` da página — nunca manda um prompt pelo servidor. Logo, durante todo este
+tempo, um `core` verde nunca disse nada sobre as rotas POST. A mesma mutação no `windows`
+(o cenário que insiste em falar com o servidor) põe-no vermelho na hora:
+`flags up/echo/img/own/who/steer/stream: true/false/false/true/false/false/false` +
+«echo missing/doubled, images lost…». Prova de uma rota: `tools/servercheck.py` (41, com
+nome por rota) ou `--scenario windows`. Nunca o `core`. Uma linha nova no AGENTS diz isto.
+
+### A cache dos previews (o custo, medido dentro da sonda)
+
+`list_sessions()` lia e parseia todas as linhas de cada `*.jsonl` do directório. Neste
+projecto: **196 ms por pedido** (15 ficheiros, 64 MB), pagos a cada troca de sessão e a
+cada `agent_settled`. A divisão natural: o `stat` é barato e tem de estar fresco; o que
+custa é o parse — `session_meta(f, st)` guarda `(mtime, size, meta)` por caminho. Correcto
+porque os ficheiros de sessão do pi são **append-only**: bytes não se movem por baixo
+deles; um rename ou uma volta nova são appends, movem mtime e size, e aparecem no pedido
+seguinte. Um falhanço de leitura nunca é cacheado; directórios `*.jsonl` continuam
+saltados; acima de 4000 entradas caem os caminhos que deixaram de existir.
+
+Na sonda, `sessions_repeat_is_not_a_reread` imprime o custo em vez de o afirmar:
+**frio 23,2 ms · quente 0,4 ms** (fixture novo de 4 MB sem preview a encontrar, que é o
+pior caso). As duas verificações do contrato são **opostas exactas**, e as duas mutações
+mordem cada uma na sua:
+
+| mutação | vermelho |
+|---|---|
+| a cache ignora a chave (`if hit:`) | `sessions_cache_follows_an_append` |
+| a cache removida (`if False:`) | `sessions_repeat_is_not_a_reread` (17,6 ms vs 31,1) **e** `sessions_cache_holds_when_bytes_dont_move` |
+
+Dois erros de pressuposto **meus**, deixados escritos na sonda: (1) trocar «primeiro
+pedido do utilizador» por «segundo pedido do utilizador» encolhia o ficheiro um byte, o
+que movia a chave e tornava a leitura fresca CERTA — a verificação estava vermelha por
+culpa do probe; agora muda um carácter e o comprimento é asserito; (2) tentar provar o
+«follows an append» num ficheiro que já tinha nome — a varredura pára quando tem preview
+E nome, portanto nada provava; passou a existir um fixture sem nome, que é também o ramo
+que skimma megabytes de linhas de mensagem como texto cru.
+
+### Aresta do harness corrigida
+
+`--scenario core+windows` corria **um** cenário em silêncio: a selecção só expandia um
+tier quando ele era a escolha inteira, mas a validação aceitava o nome do tier dentro da
+lista como «conhecido» — ficava `{core, windows}`, nenhum cenário bate com `core`, e 13
+guardas não corriam enquanto parecia que tinham corrido. Agora um tier dentro da lista
+expande. É a regra da casa dita ao contrário: um nome errado aborta, nunca uma corrida
+vazia.
+
+Verificação de conjunto: `servercheck.py` **41/41**; `core+windows` **14/14 em 105 s**;
+`windows` isolado verde com as sete flags; as quatro mutações acima, cada uma com a
+verificação nomeada que mata; tudo reposto por `git checkout` com `git diff` vazio (os
+dois estados anteriores estavam commitados, que é a única razão por que o `checkout` era
+seguro).
