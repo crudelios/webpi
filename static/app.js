@@ -1908,6 +1908,34 @@ function bodySkeleton() {
     + '<div class="tbox res"><i class="tfade up"></i><pre class="tres"></pre><i class="tfade"></i></div>';
 }
 
+// The three kinds of collapsible bubble — a tool card, a history reasoning bubble, a live
+// reasoning bubble — answer the same three questions, and the answers may not drift:
+//   · may the automatic machinery still close this bubble behind the reader?
+//   · what does the redraw's «you are on screen, open» do?
+//   · what does a human verb from the header's menu do?
+// Only two facts genuinely differ per kind, and both are passed in: `paint`, the lazy body's
+// door (a bubble born live has no lazy body — its .md was painted as it streamed), and
+// `noAutoClose`, the option that forbids the automatic world entirely («💭 raciocínio sempre
+// visível»). The human claim is ONE flag for every kind: `det.__user`, set by the central
+// summary-click interception and by `__bulk`. Rules: AGENTS, "a redraw re-opens what the live
+// chat had open" and "a bulk change is human intent"; the caller of __closeIfHidden is
+// toolWatcher, which never closes the tail bubble.
+function bubbleDoors(el, det, { paint, noAutoClose = () => false } = {}) {
+  el.__closeIfHidden = () => { if (!det.__user && !noAutoClose()) det.open = false; };
+  el.__openAuto = () => {
+    if (det.__user || noAutoClose()) return;        // claimed by the reader, or never automatic
+    if (paint) paint();                             // real height before anything measures
+    det.open = true;
+    toolWatcher.observe(el);                        // re-joins the automatic world
+  };
+  el.__bulk = (want) => {
+    det.__user = true;                              // human intent, for good
+    if (paint) paint();
+    det.open = want;
+    if (want) toolWatcher.observe(el); else toolWatcher.unobserve(el);
+  };
+}
+
 function toolCard(name, args, open, stat, nameKey, lazy, toolId) {
   const el = document.createElement('div');
   el.className = 'msg tool';
@@ -1923,41 +1951,14 @@ function toolCard(name, args, open, stat, nameKey, lazy, toolId) {
   if (!lazy) { outPin(el.querySelector('.targs')); outPin(el.querySelector('.tres')); }
   applyToolArgs(el, name, args);
   const det = el.querySelector('details');
-  let state = open ? 'initial' : 'closed';
-  // the summary click is intercepted centrally (app.js slide machinery): it
-  // raises det.__userIntent just before flipping .open, so a human-toggled
-  // card leaves the automatic world for good
+  // The summary click is intercepted centrally (app.js slide machinery): it raises
+  // det.__userIntent just before flipping .open, so a human-toggled card leaves the automatic
+  // world for good (the flag is consumed here; the claim itself is det.__user).
   det.addEventListener('toggle', () => {
-    if (det.__userIntent) {                     // click on the summary: human intent
-      det.__userIntent = false;
-      state = det.open ? 'user' : 'closed';
-      if (!det.open) toolWatcher.unobserve(el);
-      return;
-    }
-    if (!det.open) { state = 'closed'; toolWatcher.unobserve(el); }   // programmatic close
-  });
-  // called by the observer when the card leaves the visible window
-  el.__closeIfHidden = () => { if (state === 'initial') det.open = false; };
-  // a bulk command from the reader is human intent as well: the card leaves the
-  // automatic world, so the observer will not close it again as it slides out
-  // (without this the «expand all» button reads as broken — the cards reopen and
-  // re-close themselves while you scroll).
-  el.__bulk = (want) => {
-    state = 'user';
-    materialize(el);                              // real height before anything measures
-    det.open = want;
-    if (want) toolWatcher.observe(el); else toolWatcher.unobserve(el);
-  };
-  // the redraw rule (syncOpenBubbles) opens a history card without making it
-  // human-owned: it re-joins the automatic world, so the observer takes it back
-  // when it leaves the window. Programmatic: instant, never a roll.
-  el.__openAuto = () => {
-    if (state === 'user') return;
-    state = 'initial';
-    materialize(el);
-    toolWatcher.observe(el);
-    if (!det.open) det.open = true;
-  };
+    if (det.__userIntent) det.__userIntent = false;
+    if (!det.open) toolWatcher.unobserve(el);      // a closed card cannot leave the window;
+  });                                             // __openAuto re-arms it on a later redraw
+  bubbleDoors(el, det, { paint: () => materialize(el) });
   addKebab(el, () => {
     const bits = [];
     const df = el.querySelector('.tdiff'), ta = el.querySelector('.targs'), rs = el.querySelector('.tres');
@@ -3714,23 +3715,11 @@ function addThinkingMd(text, usage, dur, ts) {
   chat.appendChild(el);
   const det = el.querySelector('details');
   if (keepThinkOn()) materialize(el);              // born open = born seen: paint it now
-  // history reasoning is born closed; the redraw rule may open it (tail or on
-  // screen) and the observer then closes it again when it leaves the window.
-  // With «always show reasoning» on, nothing may ever close it — that is what
-  // the option says, so it never enters the automatic world at all.
-  el.__closeIfHidden = () => { if (!det.__user && !keepThinkOn()) det.open = false; };
-  el.__openAuto = () => {
-    if (det.__user || keepThinkOn()) return;
-    materialize(el);
-    det.open = true;
-    toolWatcher.observe(el);
-  };
-  el.__bulk = (want) => {
-    det.__user = true;                            // same rule as the tool cards
-    materialize(el);
-    det.open = want;
-    if (want) toolWatcher.observe(el); else toolWatcher.unobserve(el);
-  };
+  // history reasoning is born closed; the redraw rule may open it (tail or on screen) and the
+  // observer takes it back as it leaves the window. With «always show reasoning» on, nothing
+  // may ever close it — that is what the option says, so it never enters the automatic world
+  // at all (bubbleDoors, and the why lives there).
+  bubbleDoors(el, det, { paint: () => materialize(el), noAutoClose: keepThinkOn });
   addKebab(el, () => ({ copy: text, usage: usage || null, durationMs: dur, time: ts || null, tpsReasoning: true }));
   smartScroll();
   return el;
@@ -3745,22 +3734,13 @@ function startThinking(idx) {
   turnThink.push(el);
   attachLive(el, true);
   liveThinking.set(idx, { el, text: '', raf: 0 });
-  // the same three doors as a history reasoning bubble: without them a bubble that
-  // was born live is invisible to the redraw rule and to the header's bulk verbs
-  // (it never enters the automatic world, so nothing may close it behind the
-  // reader either — it is the one kind of bubble that used to stay open forever).
+  // the same three doors as a history reasoning bubble (bubbleDoors): without them a bubble
+  // that was born live is invisible to the redraw rule and to the header's bulk verbs, and it
+  // never enters the automatic world — so nothing may close it behind the reader either, which
+  // is the one kind of bubble that used to stay open forever. No `paint`: this body was never
+  // lazy, it was painted as it streamed.
   const det = el.querySelector('details');
-  el.__closeIfHidden = () => { if (!det.__user && !keepThinkOn()) det.open = false; };
-  el.__openAuto = () => {
-    if (det.__user || keepThinkOn()) return;
-    det.open = true;
-    toolWatcher.observe(el);
-  };
-  el.__bulk = (want) => {
-    det.__user = true;
-    det.open = want;
-    if (want) toolWatcher.observe(el); else toolWatcher.unobserve(el);
-  };
+  bubbleDoors(el, det, { noAutoClose: keepThinkOn });
 }
 function appendThinking(idx, delta) {
   if (!liveThinking.has(idx)) startThinking(idx);

@@ -3490,3 +3490,42 @@ substituída. Com git passou a não haver razão nenhuma: o ficheiro foi apagado
 também, e a regra do AGENTS.md passou a apontar para `git show HEAD~1:static/<ficheiro>`.
 Está no histórico do commit anterior, por isso é recuperável: `git show
 84c043d:tools/glyph_backups/nav-2025-11-21-antes-da-fase.svg`.
+
+## 2026-11-23 — as três portas das bolhas passam a uma (`bubbleDoors`)
+
+O `app.js` media 5 262 linhas, **zero código morto** (funções, ids, chaves i18n — verificado
+quatro vezes), e a única duplicação que era risco de *correção* eram as três portas de cada
+bolha colapsável — `__closeIfHidden`, `__openAuto`, `__bulk` — escritas **três vezes** (a carta
+de tool em `toolCard`, a razão vinda do ficheiro em `addThinkingMd`, a razão viva em
+`startThinking`): 59 linhas, ~40 quase idênticas, e a única diferença real era *onde* morava a
+bandeira do dono (as cartas de tool guardavam-na numa máquina de estados de fecho `state ∈
+{initial, user, closed}`, as de razão em `det.__user`) e *se* o corpo era pintado na primeira
+abertura (`materialize`).
+
+Ficou uma porta só, `bubbleDoors(el, det, { paint, noAutoClose })`. Só dois factos diferem por
+kind e são os dois que se passam: `paint` (a porta do corpo *lazy* — uma bolha nascida viva não
+tem corpo *lazy*, pintou-se a streaming) e `noAutoClose` (a opção «💭 raciocínio sempre
+visível», que proíbe o mundo automático por completo). A bandeira do dono passou a ser **uma
+para todos**: `det.__user`, que já era escrita pela interceção central do clique no `summary`
+para *todas* as bolhas — a máquina de `state` das cartas de tool lia uma segunda bandeira que
+ninguém mais lia. A máquina desapareceu; o `toggle` listener fica só com o que ele sabe fazer
+(um card fechado já não pode sair da janela, por isso devolve o `toolWatcher`; o `__openAuto`
+de um redraw re-arma-o).
+
+−20 linhas; e o ponto não é o tamanho, é passar a haver **um** sítio onde as regras do
+`AGENTS.md` («a redraw re-opens what the live chat had open», «a bulk change is human intent»,
+«o auto-fechar poupa a bolha do fundo») são escritas.
+
+Prova de que as guardas mordem no sítio certo (a regra da casa: uma afirmação de que uma
+guarda funciona vem com a mutação que o mostra): tirar só o claim partilhado
+(`det.__user = true` no `__bulk`) → `bulk` vermelho em 40 s com quatro flags nomeadas, entre
+elas «o auto-fechar desfez o pedido do leitor: as tools voltaram a fechar-se ao sair da
+janela» — exatamente a regra que a duplicação podia desatar. Restaurado por texto exato (o git
+não servia aqui: o `checkout` levar-me-ia o trabalho da vez), `grep` a dizer que a mutação não
+ficou, e o `git diff` fechado em exatamente 6 *hunks* em 4 sítios (+46/−66).
+
+Verificação: `--scenario core` **13/13 em 92 s**; `sep pin bulk groups` **4/4 em 76 s**; e com
+a mutação desfeita `lazy sep groups bulk` verde em 81 s (0 linhas `PROBLEM`). O `--scenario
+lazy` foi acrescentado à segunda fornada de propósito: é o que afirma que abrir materializa —
+a diferença que o `bubbleDoors` passa por parâmetro, e portanto a que uma porta única tinha
+mais hipóteses de esconder.
