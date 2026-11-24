@@ -1,0 +1,38 @@
+{
+  "_comment": "What we ship in static/vendor/, and the published artifact each byte came from. tools/vendorcheck.py verifies the local files against this. If a file here is edited by hand, that check goes red on purpose: a vendored library we cannot point at an npm artifact is a library nobody can audit. `verified` is the date the sha256 below was compared with the file inside the tarball whose sha512 is recorded.",
+  "vendors": [
+    {
+      "local": "static/vendor/marked.umd.js",
+      "package": "marked",
+      "version": "18.3.0",
+      "npm_file": "lib/marked.umd.js",
+      "sha256": "f8c7f128939415995e2219e8a84bec42fab27f5980d22e361339e6901da5eadf",
+      "tarball_sha512": "ed8zmPXlBb3UfGXN5iHMQyMhFpdqLgoV5umUXx/Q1R+FW3q8VpqpyoKUwlENL9appo2UMvNLURDVaT3AMOryGA==",
+      "verified": "2026-11-23",
+      "note": "the 18.x line publishes no minified browser build; we ship the UMD as published, +20 KB, verifiable byte for byte. The version string lives in the file header, so vendorcheck can also check it.",
+      "version_in_file": true
+    },
+    {
+      "local": "static/vendor/purify.min.js",
+      "package": "dompurify",
+      "version": "3.5.0",
+      "npm_file": "dist/purify.min.js",
+      "sha256": "f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67",
+      "tarball_sha512": "LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==",
+      "verified": "2026-11-23",
+      "note": "bumped from 3.1.6 on 2026-11-23 (docs/AUDIT.md). The sanitizer is the security boundary for marked's output, so its hash is the one that matters most.",
+      "version_in_file": true
+    },
+    {
+      "local": "static/vendor/diff.min.js",
+      "package": "diff",
+      "version": "5.2.0",
+      "npm_file": "dist/diff.min.js",
+      "sha256": "c9bd9f7442db093c796b51b62ae199b619c158fd761a4ca9ac85da58a8024b8c",
+      "tarball_sha512": "uIFDxqpRZGZ6ThOk84hEfqWoHx2devRFvpTZcTHur85vImfaxUbTW9Ryh4CpCuDnToOP1CEtXKIgytHBPVff5A==",
+      "verified": "2026-11-23",
+      "note": "the version was not written anywhere in the repo or in the file (the minified build carries no banner). It was identified by hashing the dist file of every published 3.x-9.x and finding the one that equals what we ship: 5.2.0. So vendorcheck cannot verify a version string for this one — the hash is the only proof, which is why the hash is recorded.",
+      "version_in_file": false
+    }
+  ]
+}

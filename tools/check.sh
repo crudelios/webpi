@@ -23,6 +23,7 @@ syntax() {
     && echo "  app.js: syntax ok"
   if [ -f tools/uitest.mjs ]; then node --check tools/uitest.mjs && echo "  uitest.mjs: syntax ok"; fi
   python3 -m py_compile server.py && echo "  server.py: compiles"
+  python3 tools/vendorcheck.py
 }
 
 # the class and the scenario name come first; everything after them is handed to the

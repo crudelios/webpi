@@ -3749,7 +3749,7 @@ Duas sondas, ambas ficaram em `tools/` porque as afirmações de baixo vivem nel
 **O que mudou no repositório, e porque o nome do ficheiro mudou:** a 18.x **já não publica
 build minificado** — o tarball traz `lib/marked.umd.js` (55 534 bytes, não minificado) e
 `lib/marked.esm.js`. Foi escolhido o UMD publicado, **byte a byte** (`sha256` do ficheiro em
-`static/vendor/marked.umd.js` = `f8c7f128939415995e2219e8a84bec42fab27f5980d22e36133e6901da5eadf`,
+`static/vendor/marked.umd.js` = `f8c7f128939415995e2219e8a84bec42fab27f5980d22e361339e6901da5eadf`,
 igual ao extraído do tarball cujo `integrity` do registo bateu: sha512 base64
 `ed8zmPXlBb3UfGXN5iHMQyMhFpdqLgoV5umUXx/Q1R+FW3q8VpqpyoKUwlENL9appo2UMvNLURDVaT3AMOryGA==`,
 `shasum` `6d5806657a56567edc9e25beb436b9053b1738ea`). Não se minificou à mão: um ficheiro
