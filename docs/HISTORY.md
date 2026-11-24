@@ -3572,3 +3572,42 @@ exato, `git diff static/app.js` vazio depois.
 
 Custo realçado na tabela do AGENTS.md: `--scenario all` passou a **247 s com 24 guardas**
 (medido hoje, corrida completa, 0 PROBLEM).
+
+## 2026-11-23 — `handlePiEvent` passa a tabela do protocolo (273 → 80 linhas)
+
+Era o único corpo >200 linhas do `app.js`, e a análise da estrutura tinha dito que não era
+esparguete: é um despachador com 12 casos, um por tipo de evento do pi. O problema era o
+tamanho dos corpos — `message_update` 79, `webpi` 41, `message_end` 55, `compaction_end` 24 —
+escondidos dentro de um `switch` que já ia em três ecrãs.
+
+Saem os quatro maiores, **byte a byte**, para `onBridgeEvent` (40), `onAssistantUpdate` (78),
+`onMessageEnd` (54) e `onCompactionEnd` (22). Ficam inline `agent_start`, `agent_settled`,
+`message_start`, `response`, os três `tool_execution_*` e `compaction_start` — corpos de uma a
+três linhas, que ganham uma moldura e nada com ela. O dispatcher fica com 80 linhas e lê-se
+como o que é: a tabela dos doze tipos, com a autoridade do link à frente.
+
+Única coisa alterada dentro dos corpos: `break` → `return`. Um `break` de `case` era o FIM
+daquele corpo e não havia nada depois do `switch`, logo é a mesma instrução — dois sítios, o
+`if (!am) break;` do stream e o auto-ignore do eco multi-janela (`e.client === CLIENT_ID`). A
+prova de que o movimento foi movimento e não reescrita está no asserção do script: cada corpo
+movido volta a aparecer no ficheiro com o texto **original** (com os `break` repostos), uma
+única vez, e `node --check` passa.
+
+O que fica no dispatcher é decisão, não resto: `clearOffline()` e `lastEventAt` são o que faz
+um link contar como vivo (`sseStale` lê `lastEventAt`), por isso nenhum handler pode passar a
+ser o sítio que regista a vida do link.
+
+**A lição cara está na regra do AGENTS.md, não aqui:** para desfazer uma mutação usei
+`git checkout -- static/app.js` — e o `checkout` desfaz o ficheiro **inteiro**, incluindo o
+*move* da vez, que ainda não estava commitado. A mutação tinha feito o seu trabalho
+(`onCompactionEnd` neutralizado → `compact` vermelho com «pager, compaction cards or fading
+notices missing», a provar que a peça mordida é a certa); o reflexo é que custou o
+re-trabalho. O *move* foi reaplicado por script determinístico com as mesmas asserções, o
+que é uma sorte que não se deve repetir: **ou se commita antes de mutar, ou se desfaz a
+mutação por texto exato.** A regra antiga («restaurar por texto exato, nunca por `cp` de
+snapshot») tinha exatamente a mesma forma; voltou a ser preciso tropeçar nela uma vez.
+
+Verificação: `node --check`; `--scenario core` corrido **duas vezes**, 0 `PROBLEM` (92 s);
+`--scenario windows` 7/7 flags (19 s, e é o que atravessa o `onBridgeEvent` real, porque fala
+com o bridge e não com `handlePiEvent` injectado); e `--scenario all` **24/24 em 247 s** — o
+mesmo total de antes, por isso o movimento não custe nada para correr.

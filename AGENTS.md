@@ -80,10 +80,14 @@ Rules of the same rank as the table:
   keep the probe or drop the claim. Three claims in the old file had already rotted.
 - **Restore by exact text or by git, never by `cp <snapshot> file`.** There IS a repository
   now (2026-11-23): the cheap door for a mutation you are about to revert is to commit first,
-  then `git checkout -- <file>` — and `git diff` is the proof the restore is byte-clean. The
-  rule *inside* one turn is unchanged: a restore done by copying a snapshot once undid the real
-  edit made in the same turn, and the next run was green because the guard it asserted no
-  longer existed.
+  then `git checkout -- <file>` — and `git diff` is the proof the restore is byte-clean.
+  **`git checkout` reverts the whole file, so it eats the work of the turn too.** Done by
+  reflex on 2026-11-23 it undid a 273-line move that had not been committed yet (the mutation
+  itself had done its job); the move was re-applied from a script, and the rule came out
+  sharper than it went in: commit the change you are about to mutate, or restore the mutation
+  by exact text. The rule *inside* one turn is unchanged either way: a restore done by copying
+  a snapshot once undid the real edit made in the same turn, and the next run was green
+  because the guard it asserted no longer existed.
 - **Never splice a file by line index** (`lines[a:b]`): it silently deleted three box
   rules once. Use the edit tool with a short exact anchor. For CSS, after an edit check the
   `/*` and `*/` counts and re-read the rule you touched (a dangling `*/` kills every
