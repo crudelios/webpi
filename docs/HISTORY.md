@@ -4162,3 +4162,76 @@ metade que só passa porque o ponto falhou é uma verificação vazia.
 **Custas re-medidas no mesmo dia** (a regra exige): `drawer` **13 → 16 s**; `all`
 **251 → 253 s** (26 cenários, 0 `PROBLEM`), número atualizado no `AGENTS.md` e no rodapé do
 `uitest.mjs`.
+
+---
+
+## 2026-11-26 — onde se navega é onde se olha: o título «Diretórios» no cimo do painel
+
+Pedido: «quando mudamos de pasta, alinhava o scroll do sidebar de modo a que o título
+«Diretórios» fique no cimo da janela (pelo menos no telemóvel)».
+
+**O desenho.** O *scroller* é o `aside` nos dois *tiers* (no telemóvel a gaveta **é** o
+`aside`), e o cabeçalho mora em `#grpSessions > section > h2`. A função é
+`revealDirPanel()`: `sc.scrollTop += head.top - aside.top`, com o *early return* quando o
+grupo está fechado (`height === 0` — não há nada para alinhar). Duas decisões que não são
+decorativas:
+
+- **`fromUser`, e não uma regra de `browse()`**: `browse()` também redesenha **a mesma**
+  pasta (no *boot* e a cada resposta de `/api/status`), e aí arrastar o *scroll* do leitor
+  estragaria o que ele já estava a ler. As três portas que **são** navegação passam
+  `true`: uma linha de pasta, «Ir»/Enter, e uma pasta recém-criada.
+- **a linha do caminho fica abaixo do cabeçalho** por desenho do HTML, e o alinhamento vem
+  **depois de `await loadSessions()`**: a lista de sessões mora ACIMA da secção de
+  diretórios, por isso redesenhá-la mexe no topo que se estava a tentar alinhar.
+
+**O ✕ que já lá estava.** Pôr a linha do caminho no cimo da gaveta descobriu uma colisão
+que não era minha mas passou a ser: `#closeMenu` é `position: fixed`, ancorado ao painel e
+**sem ocupar espaço**, por isso flutua sobre o que quer que o tope segure — e o tope passou
+a ser a linha do caminho, cujo verbo «Ir» ficava debaixo de um círculo de 38 px
+(meço a 390 px: ✕ em x 280..318, botão em 269..316). A cura é `.pathrow` ceder 46 px
+enquanto a gaveta está aberta.
+
+**O `flex:1` não chegava, e isto é uma lição que se paga caro.** Com o `padding-right`
+aplicado (`getComputedStyle` dizia `0px 46px 0px 0px`), o botão **não se mexeu**: os *items*
+de um *flex* têm mínimo baseado no conteúdo, um `<input type=text>` recusa-se a encolher, e
+a transbordo vai parar **para além do tope com padding** do contentor. O que resolveu foi
+`min-width: 0` na regra base (`.pathrow input { flex: 1; min-width: 0 }`) — general, e
+servia também para um caminho comprido no *tier* largo. A sonda imprimiu a geometria crua
+(`row [12,319]`, `input [12,219]`, `go [225,273]`, ✕ a 280) e foi isso que transformou
+«não funcionou» em diagnóstico numa leitura.
+
+**O *tier* largo tem um fim legítimo.** Aí o `aside` fica sem *scroll* antes de o cabeçalho
+chegar ao tope (as listas têm tetos próprios de 26vh): ficou a 19 px, com `st 333 de 333`.
+A sentença honesta é «tão alto quanto o painel consegue ir», afirmada por `st >= max`, e não
+um `head <= 2` que teria obrigado a *fixture*.
+
+**Mutação tripla, cada uma com a sua bandeira nomeada** (`side`, 22 s):
+
+    A  `if (fromUser) revealDirPanel();` apagada
+       → alignOk=false; «antes 356px …, depois 356px (painel a 0 de 713, 7/13 linhas à vista)»
+    B  alinhamento em TODO o `browse()` (o portão `fromUser` fora)
+       → redrawOk=false; «painel deixado em 60px → 356px»
+    C  o `padding-right` dos 46 px fora
+       → noCollide=false; «botao acaba em 319, ✕ começa em 280»
+    A+C juntas numa corrida, B noutra; repostas por texto exacto e `cmp` com o *snapshot*
+    feito antes da mutação (`restore byte-clean`).
+
+**A sonda tem de estabelecer o que mede, outra vez.** A primeira versão do passo media o
+ponto da linha **antes** de repor o `scrollTop = 0`, por isso o toque caía noutro sítio
+nenhum: «o *scroll* não se mexeu» era verdade por acidente, e `alignOk` estava **falso por
+razão certa ao contrário**. Agora lê o retângulo da linha **no estado já estabelecido** e
+exige que ela esteja dentro do painel. O *fixture* é um sistema de ficheiros real no
+*sandbox* (12 pastas, e a pasta tocada tem 12 filhas — uma pasta vazia encolhe a lista para
+menos que a janela e a guarda estaria a ler o *clamp*, não o alinhamento), e a primeira
+linha da lista nova tem de ser `..`.
+
+**Custas re-medidas no mesmo dia** (a regra exige): `side` **12 → 22 s** (passou a cobrir os
+dois *tiers* e a colisão do ✕), `all` **253 → 260 s** — número atualizado no `AGENTS.md` e
+no rodapé do `uitest.mjs`.
+
+**Um *flaky* novo, registado em vez de silenciado.** Em `--scenario all` (260 s) o
+`motionOk` de `groups` ficou vermelho: o termo `trA.peak <= GROUP_PEAK_MAX` leu **83** com
+tolerância 81. Verde sozinho (38 s) e verde **duas vezes** com `side` logo antes (55 s). A
+área não está no *diff*, por isso ficou como está; a referência pendente «known soft spots»
+no `AGENTS.md` (apontava para uma secção que deixou de existir) passou a listar os três
+cenários dependentes de carga. Não se alarga a tolerância por causa de uma corrida carregada.

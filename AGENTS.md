@@ -64,7 +64,7 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 | `static/vendor/**` (a library bump) | `python3 tools/vendorcheck.py` (provenance of what we ship, ~0.1 s); for marked also `tools/markdiff.mjs` then `tools/markshot.mjs`; `--scenario net` **only if the file name changed** (SHELL in sw.js) | ~1 min + the render probes |
 | behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 93 s |
 | `server.py`, protocol, SSE lifecycle, security guards, deletion, push | `tools/servercheck.py` (the confinement guards, 44 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
-| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, `renderMd`, the EventHub ring) | `--scenario all` | 253 s |
+| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, `renderMd`, the EventHub ring) | `--scenario all` | 260 s |
 
 Rules of the same rank as the table:
 
@@ -72,9 +72,11 @@ Rules of the same rank as the table:
   token, a syntax check plus an eyeball *is* the verification — do not open Chromium.
 - **Never loosen an assertion to make a run green.** Fix the app, or delete the guard and
   write the reason next to it. A green run you had to negotiate is worse than a red one.
-- If a scenario is red and its area is **not** in your diff, say so and move on. Two
-  scenarios (`order`, `net`) are known to be timing-dependent in `--scenario all`;
-  see «known soft spots» in the harness section.
+- If a scenario is red and its area is **not** in your diff, say so and move on. Three
+  scenarios are timing-dependent in `--scenario all`: `order`, `net`, and `groups`'s
+  `motionOk` — its `trA.peak <= GROUP_PEAK_MAX` term read **83** against the 81
+  tolerance in a loaded run (2026-11-26), green alone and green twice with `side` right
+  before it. Do not widen the tolerance on the strength of one loaded run.
 - `node --check` sees syntax only — it cannot see a renamed or typo'd page global, and
   `lang`/`compact` exist because exactly that regression shipped. Only a run catches it.
 - **A cost quoted in the harness table is a measurement too**: if a run of yours changes a
@@ -134,8 +136,8 @@ not a promise:
 | order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 · named 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes · a new session's own file name, adopted from `get_state` |
 | tables 7 | 7 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
-| lazy 11 · composer 12 · side 12 | 11–12 | lazy bodies + one scroll per batch · composer wiring · sidebar collapse tiers |
-| drawer 16 · compact 17 · windows 19 · resync 21 · reload 22 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table keeping its own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock |
+| lazy 11 · composer 12 | 11–12 | lazy bodies + one scroll per batch · composer wiring |
+| drawer 16 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table keeping its own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel |
 | push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
@@ -155,8 +157,9 @@ not a promise:
   `--scenario all` is a deliberate choice. Measured sequentially, 2026-11-23 (re-measured when
   `windows` joined the area tier, when the nav and groups probes were added, when `named` and
   `tables` were added on 2026-11-26, and when the drawer probe grew the table-gesture step the
-  same day (13→16 s):
-  **`core` = 93 s (14 guards), `all` = 253 s (26 guards), one
+  same day (13→16 s), and when the sidebar step grew to cover both tiers and the ✕
+  collision (2026-11-26, side 12→22 s):
+  **`core` = 93 s (14 guards), `all` = 260 s (26 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -613,6 +616,18 @@ page asks: `GET /api/live_turn`.
 
 ### Chrome: sidebar, header, menus, composer
 
+- **A folder change lands at the top of the panel**: `revealDirPanel()` lines the
+  «Diretórios» head up with the top edge of the `aside` (its scroller in both tiers), and
+  only through the three doors that ARE a navigation — `browse(path, true)`: a folder row,
+  «Ir»/Enter, a folder just created. A redraw of the SAME folder (boot, every `/api/status`)
+  must leave the reader's scroll where it was; the alignment runs *after* `await
+  loadSessions()`, because the sessions list sits ABOVE the directory section and repainting
+  it moves the head being lined up. At the wide tier the aside can run out of scroll first
+  (its lists carry their own 26vh caps) — «as high as it can go» is the honest verdict there.
+  The drawer's ✕ is `position: fixed` over whatever the top edge holds, and the alignment puts
+  the path row there, so `.pathrow` yields 46 px while the drawer is open — which needed
+  `.pathrow input { min-width: 0 }`: a flex item's content-based minimum refuses to shrink, and
+  the items spill past the container's padded edge (that is why the padding alone did nothing).
 - `aside` is `overflow: hidden auto` (the sections are regularly taller than the window;
   a plain `hidden` clipped the Interface pickers out of reach). `#dirList`/`#sessionList`
   keep their own 26vh scroll on desktop, unlimited in the mobile drawer. «➕ Nova sessão»
