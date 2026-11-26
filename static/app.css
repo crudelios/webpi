@@ -199,7 +199,10 @@
      section's and the header's) read as one thick line, not as a closed group */
   .group > .gbody > section:last-child { border-bottom: 0; }
   .pathrow { display: flex; gap: 6px; }
-  .pathrow input { flex: 1; }
+  /* flex:1 alone is not enough: a text input's automatic min-size is content-based, so a
+     long path refuses to shrink and the row's items spill PAST its own padding edge (the
+     spill is what made a padding-right on the row fail to move the «Ir» button) */
+  .pathrow input { flex: 1; min-width: 0; }
   input, textarea, button, select {
     background: var(--panel2); color: var(--text); border: 1px solid var(--border);
     border-radius: 8px; font: inherit;
@@ -1213,6 +1216,13 @@
     /* the X mirrors the panel with the very same class+transform machinery
        (keyframes kept restarting on every state change and fighting drags) */
     aside#sidebar.open ~ #closeMenu:not(.ghost) { transform: translateX(0); }
+    /* The ✕ is anchored to the panel and takes no space, so it floats over whatever
+       the panel's TOP edge holds — and since a folder change lines the directory
+       panel up with that edge, what it covers is the path row: its «Ir» button used
+       to sit under a 38px circle (measured at 390px: the ✕ spans x 279..317, the
+       button ended at 319). The row steps aside by the ✕'s own band while the drawer
+       is open; the section's 12px padding is untouched, so nothing else moves. */
+    aside#sidebar.open .pathrow { padding-right: 46px; }
     #dirList, #sessionList { max-height: none; }
     .msg { max-width: 92%; }
     button, input, select, textarea { font-size: 16px; } /* prevents iOS auto-zoom on focus */

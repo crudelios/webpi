@@ -4623,8 +4623,111 @@ if (want("side")) {
   const line = (n, c) => `${n} bolhas: frame ${c.avg}ms de media (pior ${c.worst}ms), ${c.total}ms por 12 passos · baseline rAF ${c.base}ms · layout forçado por passo ${c.lay.join('/')} · UM salto ${c.swap}ms`;
   console.log(`  custo de rolar a LARGURA (a janela do chat atras do sidebar): ${line(30, cost.small)}`);
   console.log(`                                                            : ${line(200, cost.big)}`);
-  console.log("  flags      : " + Object.entries({ wideTier: s0.wide, defaultOpen, pressLanded, collapsed, remembered, langOk, backOk, awayNoHide, drawerOk, cssDoor, crossedBack, rollOutOk, rollInOk, onceOk }).map(([k, v]) => k + '=' + v).join(' '));
-  console.log(`  ${collapsed && remembered && langOk && backOk && awayNoHide && drawerOk && cssDoor && crossedBack && s0.wide && defaultOpen && pressLanded && rollOutOk && rollInOk && onceOk ? "OK — one sidebar button, two tiers: the wide window collapses the panel WITH A ROLL (the panel slides, the chat re-lays out once per direction and takes its FINAL width at the START of either roll, remembered, plate extents re-measured, the composer follows), the button always names the verb it will do, and the phone keeps its drawer" : "PROBLEM — see the flags above"}`);
+  // ---- where you navigated TO is where you land (asked 2026-11-26: «ao mudar de
+  // pasta, alinhar o scroll de modo ao título «Diretórios» ficar no cimo») ----
+  // A folder tap lines the head of the directory panel up with the top edge of the
+  // panel; a redraw of the SAME folder (boot, every /api/status answer) must NOT
+  // touch the scroll the reader was using. REAL folders in the sandbox, not a
+  // stubbed /api/browse — the list being scrolled is the real one. The folder that
+  // is tapped HAS children: a panel that becomes shorter than the window cannot be
+  // aligned at all (nothing to scroll), and the guard would be reading the clamp.
+  for (let i = 0; i < 12; i++) mkdirSync(path.join(box, 'proj', 'pasta_' + i), { recursive: true });
+  for (let j = 0; j < 12; j++) mkdirSync(path.join(box, 'proj', 'pasta_3', 'filho_' + j), { recursive: true });
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(350);
+  await ev(`openSidebar(false); 1`); await sleep(300);
+  const where = `(() => { const as = document.getElementById('sidebar'), h = document.getElementById('dirsHead');
+    const ar = as.getBoundingClientRect(), hr = h.getBoundingClientRect();
+    const rows = [...document.querySelectorAll('#dirList .entry')];
+    const inView = rows.filter((e) => { const b = e.getBoundingClientRect();
+      return b.top >= ar.top - 1 && b.bottom <= ar.bottom + 1; }).length;
+    return { head: Math.round(hr.top - ar.top), st: Math.round(as.scrollTop),
+             max: Math.round(as.scrollHeight - as.clientHeight), rows: rows.length, inView,
+             first: rows.length ? rows[0].textContent.trim() : null }; })()`;
+  // the typed door: «Ir» into the project folder, and the head lands at the top edge
+  await ev(`(async () => { const p = document.getElementById('pathInput');
+    p.value = '${box}/proj'; document.getElementById('goBtn').click();
+    await new Promise(r => setTimeout(r, 900)); return 1; })()`);
+  const atGo = await ev(where);
+  // the tap door: establish the panel at the TOP first (a head already at the top
+  // edge would prove nothing), then read the row's point IN THAT state — a point
+  // measured before the scroll was reset lands somewhere else entirely, and the
+  // step passes for the wrong reason (measured: the tap missed and hit the chat)
+  await ev(`(() => { document.getElementById('sidebar').scrollTop = 0; return 1; })()`);
+  await sleep(250);
+  const atTop = await ev(where);
+  const rowPt = await ev(`(() => { const as = document.getElementById('sidebar'), ar = as.getBoundingClientRect();
+    const r = [...document.querySelectorAll('#dirList .entry')].find((e) => {
+      const b = e.getBoundingClientRect();
+      return /pasta_3/.test(e.textContent || '') && b.top > ar.top + 4 && b.bottom < ar.bottom - 4; });
+    if (!r) return null; const b = r.getBoundingClientRect();
+    return { x: Math.round(b.left + 40), y: Math.round(b.top + b.height / 2), name: r.textContent.trim() }; })()`);
+  if (rowPt) {
+    await cdp("Input.dispatchTouchEvent", { type: 'touchStart', touchPoints: [{ x: rowPt.x, y: rowPt.y, id: 77 }] });
+    await sleep(60);
+    await cdp("Input.dispatchTouchEvent", { type: 'touchEnd', touchPoints: [] });
+  }
+  await sleep(1100);
+  const afterTap = await ev(where);
+  await shot("side-dirs", '#sidebar');
+  // the ✕ of the drawer floats over whatever the top edge holds, and the alignment
+  // puts the PATH row there — so the row's own verb must land clear of the circle
+  const collide = await ev(`(() => { const g = document.getElementById('goBtn').getBoundingClientRect();
+    const x = document.getElementById('closeMenu'), xr = x.getBoundingClientRect();
+    const pr = document.querySelector('#grpSessionsBody .pathrow');
+    const RR = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.width)]; };
+    const gb = document.getElementById('goBtn');
+    window.__dbg = { row: RR(pr), input: RR(document.getElementById('pathInput')), go: RR(gb),
+      contains: pr.contains(gb), rowPad: getComputedStyle(pr).padding, rowDisp: getComputedStyle(pr).display,
+      rowCls: pr.className, goML: getComputedStyle(gb).marginLeft, goT: getComputedStyle(gb).transform,
+      secCls: pr.parentElement.className, sec: RR(pr.parentElement), secPad: getComputedStyle(pr.parentElement).padding,
+      rows: [...document.querySelectorAll('#grpSessionsBody .pathrow')].length,
+      aside: RR(document.getElementById('sidebar')) };
+    return { goR: Math.round(g.right), xl: Math.round(xr.left), w: Math.round(xr.width),
+             pad: getComputedStyle(pr).paddingRight, disp: getComputedStyle(x).display }; })()`);
+  const dbg = await ev(`window.__dbg`);
+  const noCollide = collide.disp !== 'none' && collide.goR <= collide.xl - 2;
+  const alignOk = !!rowPt && atTop.head > 20 && atGo.head <= 2 && Math.abs(afterTap.head) <= 2
+    && afterTap.st > atTop.st && afterTap.inView >= 3 && /\.\./.test(afterTap.first || '');
+  // the mirror: browse() of the SAME folder (a redraw, no user navigation) leaves the
+  // scroll exactly where the reader left it
+  const parked = Math.min(60, afterTap.max);
+  await ev(`(() => { document.getElementById('sidebar').scrollTop = ${parked}; return 1; })()`);
+  await sleep(250);
+  await ev(`(async () => { browse(currentDir); await new Promise((r) => setTimeout(r, 1200)); return 1; })()`);
+  await sleep(500);
+  const redrawn = await ev(where);
+  const redrawOk = redrawn.st === parked && parked !== afterTap.st;
+  console.log(`  navegar para uma pasta: o título «Diretórios» no topo do painel — pelo «Ir» fica a ${atGo.head}px;`);
+  console.log(`                         toque em ${JSON.stringify(rowPt && rowPt.name)}: antes ${atTop.head}px abaixo do topo (painel a ${atTop.st}), depois ${afterTap.head}px (painel a ${afterTap.st} de ${afterTap.max}, ${afterTap.inView}/${afterTap.rows} linhas à vista, primeira ${JSON.stringify(afterTap.first)})`);
+  console.log(`  linha do caminho crua (row / input / botao / aside): ${JSON.stringify(dbg)}`);
+  console.log(`  o ✕ do drawer nao tapa o verbo da linha do caminho: botao acaba em ${collide.goR}, ✕ (display ${collide.disp}, ${collide.w}px) começa em ${collide.xl}; padding-right da linha ${collide.pad} (want botao ≤ ✕−2)`);
+  console.log(`  redesenhar A MESMA pasta: painel deixado em ${parked}px → ${redrawn.st}px (want igual e parked ≠ ${afterTap.st}; boot e /api/status chamam browse() sem navegação do utilizador)`);
+  // the SAME rule in the other tier: the wide window's scroller is the same aside, but
+  // its lists have their own 26vh caps there, so the panel geometry differs
+  await ev(`closeSidebar(false); 1`);
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  await ev(`(() => { document.getElementById('sidebar').scrollTop = 0; return 1; })()`);
+  await sleep(250);
+  const atTopW = await ev(where);
+  await ev(`(async () => { const p = document.getElementById('pathInput');
+    p.value = '${box}/proj'; document.getElementById('goBtn').click();
+    await new Promise(r => setTimeout(r, 900)); return 1; })()`);
+  await sleep(400);
+  const atGoW = await ev(where);
+  // On the wide tier the aside may run out of scroll before the head reaches the edge
+  // (its lists carry their own 26vh caps there, so there is less to scroll): then the
+  // honest verdict is «as high as the panel can go», and st >= max says so.
+  const wideAlignOk = atTopW.head > 20 && atGoW.head < atTopW.head
+    && (atGoW.head <= 2 || atGoW.st >= atGoW.max);
+  console.log(`  a largo (1200px): título a ${atTopW.head}px abaixo do topo → ${atGoW.head}px depois de navegar`);
+  console.log(`                    ${atGoW.head <= 2 ? 'alinhado' : 'o painel chegou ao fim do seu scroll (' + atGoW.st + ' de ' + atGoW.max + ') e ficou a ' + atGoW.head + 'px — nao ha mais para onde ir'}; ${atGoW.inView}/${atGoW.rows} linhas à vista)`);
+  rmSync(path.join(box, 'proj', 'pasta_3'), { recursive: true, force: true });
+  for (let i = 0; i < 12; i++) rmSync(path.join(box, 'proj', 'pasta_' + i), { recursive: true, force: true });
+  await ev(`closeSidebar(false); 1`); await sleep(250);
+  console.log("  flags      : " + Object.entries({ wideTier: s0.wide, defaultOpen, pressLanded, collapsed, remembered, langOk, backOk, awayNoHide, drawerOk, cssDoor, crossedBack, rollOutOk, rollInOk, onceOk, alignOk, redrawOk, noCollide, wideAlignOk }).map(([k, v]) => k + '=' + v).join(' '));
+  console.log(`  ${collapsed && remembered && langOk && backOk && awayNoHide && drawerOk && cssDoor && crossedBack && s0.wide && defaultOpen && pressLanded && rollOutOk && rollInOk && onceOk && alignOk && redrawOk && noCollide && wideAlignOk ? "OK — one sidebar button, two tiers: the wide window collapses the panel WITH A ROLL (the panel slides, the chat re-lays out once per direction and takes its FINAL width at the START of either roll, remembered, plate extents re-measured, the composer follows), the button always names the verb it will do, and the phone keeps its drawer, and a folder change lands the directory panel at the top while a redraw of the same folder leaves the scroll alone" : "PROBLEM — see the flags above"}`);
 }
 
 if (want("groups")) {
@@ -6707,7 +6810,7 @@ ws.close(); chrome.kill(); server.kill(); await sleep(600);   // let chromium cl
 {
   const ran = ALL_SCENARIOS.filter((n) => want(n));
   console.log(`\nharness ran ${ran.length} scenario(s) [${ran.join(" ")}] in ${((Date.now() - T0) / 1000).toFixed(0)}s`
-    + `\n  tiers: core ~93s · one area 6–38s · all ~253s (measured 2026-11-26) — pick the cheapest the diff fits (AGENTS.md).`);
+    + `\n  tiers: core ~93s · one area 6–38s · all ~260s (measured 2026-11-26) — pick the cheapest the diff fits (AGENTS.md).`);
 }
 console.log(KEEP ? "  sandbox kept for eyeballing: " + box : "  sandbox removed (pass --keep to keep it)");
 if (!KEEP) { try { rmSync(box, { recursive: true, force: true }); } catch (e) { console.log("  (sandbox left behind:", e.code + ")"); } }

@@ -799,7 +799,17 @@ function wrapTables(el) {
 }
 
 // ---------------------------------------------------------------- directory browser
-async function browse(path) {
+// Where the reader NAVIGATED to is what they should land on: when the folder
+// changes, the head of the directory panel («Diretórios») is lined up with the
+// top edge of the panel, so the new list starts under the eyes and not somewhere
+// in the middle of a long list of names (asked 2026-11-26, on the phone: the
+// panel is scrolled by the time a deep folder is two taps away).
+// It is deliberately NOT a rule inside browse() alone: browse() also redraws THE
+// SAME folder (boot, and every /api/status answer), and there yanking the
+// reader's scroll would spoil what they were already looking at. `fromUser` is
+// set by the three doors that ARE a navigation — a folder row, «Ir»/Enter, and a
+// folder just created.
+async function browse(path, fromUser) {
   const d = await api('/api/browse' + (path ? '?path=' + encodeURIComponent(path) : ''));
   if (d.error) return flash(d.error);
   currentDir = d.path;
@@ -809,13 +819,25 @@ async function browse(path) {
   list.innerHTML = '';
   if (d.parent) list.appendChild(dirEntry('..', d.parent));
   for (const e of d.dirs) list.appendChild(dirEntry(e.name, e.path));
-  loadSessions(d.path);
+  // AWAITED, and the alignment comes after: the sessions list sits ABOVE the
+  // directory section, so repainting it moves the head we are lining up with.
+  await loadSessions(d.path);
+  if (fromUser) revealDirPanel();
+}
+// line the directory panel up with the top edge of the panel (its own scroller is
+// the aside, in both tiers: on the phone the drawer IS the aside)
+function revealDirPanel() {
+  const head = $('dirsHead'), sc = $('sidebar');
+  if (!head || !sc) return;
+  const box = head.getBoundingClientRect();
+  if (box.height === 0) return;          // the group is shut: nothing to line up
+  sc.scrollTop += box.top - sc.getBoundingClientRect().top;
 }
 function dirEntry(name, path) {
   const el = document.createElement('div');
   el.className = 'entry';
   el.textContent = '📁 ' + name;
-  el.onclick = () => browse(path);   // browsing does not close the drawer; only opening/creating a session does
+  el.onclick = () => browse(path, true);   // browsing does not close the drawer; only opening/creating a session does
   return el;
 }
 let LAST_SESSIONS = { cwd: '', sessions: [] };   // cached: a language switch redraws without a fetch
@@ -4471,15 +4493,15 @@ function autoGrow() {
 }
 
 // ---------------------------------------------------------------- UI
-$('goBtn').onclick = () => browse($('pathInput').value);
-$('pathInput').addEventListener('keydown', e => { if (e.key === 'Enter') browse($('pathInput').value); });
+$('goBtn').onclick = () => browse($('pathInput').value, true);
+$('pathInput').addEventListener('keydown', e => { if (e.key === 'Enter') browse($('pathInput').value, true); });
 $('newSessBtn').onclick = () => currentDir && launch(currentDir, null);
 $('newDirBtn').onclick = async () => {
   if (!currentDir) return;
   const name = prompt(T('mkdir_prompt', { dir: currentDir }));
   if (!name || !name.trim()) return;
   const r = await apiPost('/api/mkdir', { path: currentDir, name: name.trim() });
-  if (r.error) flash(T('mkdir_error', { err: r.error })); else browse(currentDir);
+  if (r.error) flash(T('mkdir_error', { err: r.error })); else browse(currentDir, true);
 };
 $('sendBtn').onclick = () => {
   if (!streaming) return send('auto');          // outside a run: regular send
