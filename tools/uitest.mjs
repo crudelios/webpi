@@ -2801,7 +2801,152 @@ if (want("tables")) {
   console.log(`    altura: caixa ${at.h}px, menos ${at.padV}px de padding+borda = conteudo ${content}px para ${at.lines} linhas de lh ${at.lh} (want <= ${Math.round(fitLimit)}: uma linha embrulhada dava ~2x); banda do aviso a ${at.bandR && at.bandR.r}px com o tope da caixa a ${at.boxR}px, altura ${at.bandR && at.bandR.h} vs ${at.boxH}`);
   await shot("codeblock", '.msg.cbprobe');
   await ev(`(() => { (window.__cb || []).forEach(e => e.remove()); window.__cb = []; return 1; })()`);
-  console.log(`  ${ok && cbOk ? "OK — the wrapper is the scroller, the table keeps its natural width, and a code block scrolls sideways with a band that says so" : "PROBLEM — squeezed, unscrollable, the page grew sideways, or the cut-off cue is not riding the scroll"}`);
+
+  // ---- the same two wrappers when markdown NESTS the block (2026-11-26) ----------
+  // The report that found this: «esta sessão está avariada no webpi, não mostra tudo e
+  // acaba a meio; no pi funciona». Neither the pager nor the link: a fence indented TWO
+  // spaces under a list item makes marked hand the <pre> to the <li>, and wrapPres called
+  // `el.insertBefore(w, p)` — insertBefore wants a DIRECT child of the node it is called
+  // on, so it threw NotFoundError, and the throw ran out through renderMessage into the
+  // redraw loop: everything after that block simply never painted. Measured with that
+  // session's real get_messages answer (358 messages, 1.4 MB — /tmp/sse_probe.txt, the
+  // probe is in HISTORY): 214 bubbles + one Uncaught NotFoundError before the fix, 369
+  // bubbles + zero exceptions after. So both halves are asserted: the nested block keeps
+  // its own scroller and its styling, and one bad block in the middle of a history no
+  // longer eats the turns that come after it (the count AND the page's own error list — a
+  // count alone would be silent about why).
+  const nx = await ev(`(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const NL = String.fromCharCode(10), BT = String.fromCharCode(96), TB = String.fromCharCode(9);
+    window.__perr = [];
+    const onE = (e) => window.__perr.push('error: ' + String((e.error && e.error.message) || e.message));
+    const onR = (e) => window.__perr.push('rejection: ' + String((e.reason && e.reason.message) || e.reason));
+    window.addEventListener('error', onE);
+    window.addEventListener('unhandledrejection', onR);
+    const long = 'x'.repeat(90) + ' = ' + 'y'.repeat(120) + ';  // a cauda so existe para o lado';
+    // the shape that was in that session verbatim: a list item ending in ':', then a fence
+    // indented two spaces. marked gives the block to the <li> — the wrapper door must
+    // survive the extra level, so 'nested' below is asserted, never assumed.
+    const nest = '- escuta do resize, estender a marcar:' + NL
+      + '  ' + BT.repeat(3) + 'js' + NL + '  ' + long + NL + '  ' + BT.repeat(3) + NL
+      + '  e definir a funcao, que tambem tem uma linha longa:' + NL
+      + '  ' + BT.repeat(3) + 'css' + NL + '  .md .prebox { position: ' + 'relativa '.repeat(14) + '; }' + NL + '  ' + BT.repeat(3);
+    const cells = 'celula comprida numero '.repeat(3).trim();
+    const tbl = '- tabela dentro do item:' + NL + '  | coluna a | coluna b | coluna c |' + NL
+      + '  |---|---|---|' + NL + '  | ' + cells + ' | 2 | 3 |';
+    let e1 = null, e2 = null;
+    const mdErr = [];          // a throw HERE is the whole bug: it escapes into the redraw loop
+    try { e1 = addMsgMd('assistant', '', nest, null); e1.classList.add('nxprobe'); }
+    catch (err) { mdErr.push('pre: ' + err.name + ' ' + err.message); }
+    try { e2 = addMsgMd('assistant', '', tbl, null); }
+    catch (err) { mdErr.push('tabela: ' + err.name + ' ' + err.message); }
+    await wait(400);
+    const tbox = e2 && e2.querySelector('.md li .mdscroll, .md blockquote .mdscroll');
+    const out = { mdErr,
+                  nestedPre: !!(e1 && e1.querySelector('.md li .prebox, .md blockquote .prebox')),
+                  nestedTbl: !!tbox,
+                  presAll: e1 ? e1.querySelectorAll('.prebox').length : 0,
+                  preInLi: e1 ? e1.querySelectorAll('.md li .prebox, .md blockquote .prebox').length : 0,
+                  tblAll: e2 ? e2.querySelectorAll('.mdscroll').length : 0,
+                  li: e1 ? e1.querySelectorAll('.md li').length : 0 };
+    // EVERY box of the fixture, not «the first one»: marked decides which of the two fences
+    // belongs to the list item, and a probe that reads the first match measured the SHORT
+    // block (room 0, no cue wanted) and reported the long one as fine. The rule is the same
+    // for a nested block and a top-level one, so the probe walks them all.
+    out.boxes = [];
+    for (const bx of (e1 ? e1.querySelectorAll('.prebox') : [])) {
+      const pre = bx.querySelector('pre');
+      const cs = getComputedStyle(pre), bcs = getComputedStyle(bx);
+      const band = bx.querySelector('.tfade:not(.l)'), bandL = bx.querySelector('.tfade.l');
+      const bb = bx.getBoundingClientRect(), pb = band.getBoundingClientRect();
+      const rec = { head: (pre.textContent || '').slice(0, 12),
+                    inLi: !!bx.closest('li') || !!bx.closest('blockquote'),
+                    ws: cs.whiteSpace, pos: bcs.position,
+                    sw: Math.round(pre.scrollWidth), cw: Math.round(pre.clientWidth),
+                    room: Math.round(pre.scrollWidth - pre.clientWidth),
+                    mr: bx.classList.contains('moreright'), fr: box_style(bx, '--fader'),
+                    bandDisp: getComputedStyle(band).display, bandOp: getComputedStyle(band).opacity,
+                    bandFlush: Math.round(Math.abs(pb.right - bb.right)),
+                    bandH: Math.round(Math.abs(pb.height - bb.height)) };
+      if (rec.room > 1) {                       // only a box with room can be dragged
+        pre.scrollLeft = 9999; await wait(200);
+        rec.sl = Math.round(pre.scrollLeft);
+        rec.ml = bx.classList.contains('moreleft');
+        rec.fl = box_style(bx, '--fadel');
+        rec.frEnd = box_style(bx, '--fader');
+        rec.bandL = getComputedStyle(bandL).display;
+        rec.bandLOp = getComputedStyle(bandL).opacity;
+        pre.scrollLeft = 0; await wait(120);
+      }
+      out.boxes.push(rec);
+    }
+    function box_style(el, k) { return el.style.getPropertyValue(k); }
+    if (tbox) {
+      const t = tbox.querySelector('table');
+      tbox.scrollLeft = 9999;
+      out.tbl = { wrapW: Math.round(tbox.clientWidth), sw: Math.round(tbox.scrollWidth),
+                  room: Math.round(tbox.scrollWidth - tbox.clientWidth),
+                  reached: Math.round(tbox.scrollLeft),
+                  tableW: Math.round(t.getBoundingClientRect().width) };
+      tbox.scrollLeft = 0;
+    }
+    try {
+      if (e1) renderMd(e1.querySelector('.md'), nest);   // no stacked wrappers, nested or not
+      out.rePre = e1 ? e1.querySelectorAll('.prebox').length : 0;
+      if (e2) renderMd(e2.querySelector('.md'), tbl);
+      out.reTbl = e2 ? e2.querySelectorAll('.mdscroll').length : 0;
+    } catch (err) { mdErr.push('re-render: ' + err.name); }
+    // and the failure mode the user actually saw: one throwing block in the MIDDLE of a
+    // history. Stamped by identity (this scenario does not own #chat), and the last
+    // message of the batch is the thing that disappears first when the loop dies.
+    const HIST = [];
+    for (let i = 0; i < 8; i++) HIST.push({ role: 'assistant', timestamp: Date.now(),
+      content: [{ type: 'thinking', thinking: 'pensamento ' + i }, { type: 'text', text: 'texto ' + i + ' de pi' }] });
+    HIST.splice(5, 0, { role: 'assistant', timestamp: Date.now(), content: [{ type: 'thinking', thinking: nest }] });
+    HIST.push({ role: 'user', timestamp: Date.now(), content: [{ type: 'text', text: 'ULTIMA-DEPOIS-DO-BLOCO' }] });
+    const prev = new Set([...chat.children]);
+    try { batchScroll(() => { for (const m of HIST) renderMessage(m); }); }
+    catch (err) { mdErr.push('lote: ' + err.name + ' ' + err.message); }
+    await wait(400);
+    const mine = [...chat.children].filter((e) => !prev.has(e));
+    out.painted = mine.length;
+    out.tail = mine.some((e) => (e.textContent || '').indexOf('ULTIMA-DEPOIS-DO-BLOCO') >= 0);
+    out.perr = window.__perr.slice(0, 3);
+    out.mdErr = mdErr;
+    window.removeEventListener('error', onE);
+    window.removeEventListener('unhandledrejection', onR);
+    out.page = { chatX: Math.round(chat.scrollWidth - chat.clientWidth),
+                 docX: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
+    window.__nx = [e1, e2, ...mine].filter(Boolean);
+    return out; })()`, true);
+  const tb2 = (nx || {}).tbl || {};
+  const bx = (nx || {}).boxes || [];
+  // one rule for every box of the fixture, nested or not: pre, relative, cue flush with the
+  // box; and whichever box has sideways room must reach the end and hand the cue over.
+  const boxOk = bx.length >= 2 && bx.every((b) => b.ws === 'pre' && b.pos === 'relative'
+    && b.bandFlush <= 1 && b.bandH <= 1 && (!b.mr || parseFloat(b.fr || '0') > 0.5)
+    && (b.room <= 1 || (b.sl >= b.room - 1 && b.ml && parseFloat(b.fl || '0') > 0.98
+        && parseFloat(b.frEnd || '1') < 0.02
+        && b.bandL === 'block' && parseFloat(b.bandLOp) > 0.9)));
+  const nxOk = !!(nx && nx.nestedPre && nx.nestedTbl)      // marked really nested them: the guard bites
+    && nx.presAll === 2 && nx.preInLi >= 1 && nx.rePre === 2   // two blocks, two wrappers, none stacked
+    && bx.some((b) => b.inLi && b.room > 200)                  // the nested one is a real scroller
+    && boxOk
+    && tb2.room > 200 && tb2.reached >= tb2.room - 1 && tb2.tableW > tb2.wrapW
+    && nx.tblAll === 1 && nx.reTbl === 1
+    && nx.painted >= 18 && nx.tail                          // the batch survived its own bad block
+    && nx.perr.length === 0 && (nx.mdErr || []).length === 0
+    && nx.page.chatX <= 0 && nx.page.docX <= 0;
+  console.log("  o mesmo bloco, agora ANINHADO pelo markdown (item de lista / quote):");
+  console.log(`    ${JSON.stringify(nx)}`);
+  console.log(`    aninhamento: marked deu o <pre> ao <li>? ${nx && nx.nestedPre} · tabela ao <li>? ${nx && nx.nestedTbl} · wrappers ${nx && nx.presAll}/${nx && nx.preInLi} pre, ${nx && nx.tblAll} tabela · depois de re-render ${nx && nx.rePre}/${nx && nx.reTbl} (want 2/2 e 1/1: nao empilhar)`);
+  console.log(`    caixas (todas, aninhadas ou nao): ${JSON.stringify(bx)}`);
+  console.log(`    tabela aninhada: ${JSON.stringify(tb2)}`);
+  console.log(`    o lote de 10 mensagens pintou ${nx && nx.painted} bolhas, a última visível: ${nx && nx.tail} · erros da página: ${JSON.stringify(nx && nx.perr)} · throws capturados: ${JSON.stringify(nx && nx.mdErr)} (want 0 em tudo)`);
+  await shot("nested", '.msg.nxprobe');
+  await ev(`(() => { (window.__nx || []).forEach(e => e.remove()); window.__nx = []; return 1; })()`);
+  console.log(`  ${ok && cbOk && nxOk ? "OK — the wrapper is the scroller, the table keeps its natural width, a code block scrolls sideways with a band that says so, and a nested block neither loses its scroller nor eats the turns after it"
+    : `PROBLEM — as tres metades separadamente: tabela ${ok} · bloco de codigo ${cbOk} · aninhado+lote ${nxOk} (todas want true)`}`);
 
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   await sleep(200);

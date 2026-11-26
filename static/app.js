@@ -794,7 +794,11 @@ function wrapTables(el) {
   for (const t of el.querySelectorAll('table')) {
     const w = document.createElement('div');
     w.className = 'mdscroll';
-    el.insertBefore(w, t);
+    // the block's OWN parent, never `el`: markdown nests a fenced block or a table inside
+    // a list item / a blockquote, and insertBefore wants a direct child of the node it is
+    // called on. With `el` the call throws and the throw kills the whole redraw (see
+    // HISTORY 2026-11-26: one such block in a 358-message history ate every turn after it).
+    t.parentNode.insertBefore(w, t);
     w.appendChild(t);
   }
 }
@@ -818,8 +822,8 @@ function wrapPres(el) {
   for (const p of el.querySelectorAll('pre')) {
     const w = document.createElement('div');
     w.className = 'prebox';
-    el.insertBefore(w, p);
-    w.appendChild(fadeBand('l'));       // what is already off to the LEFT
+    p.parentNode.insertBefore(w, p);      // its OWN parent — see wrapTables for why
+    w.appendChild(fadeBand('l'));         // what is already off to the LEFT
     w.appendChild(p);
     w.appendChild(fadeBand('r'));       // what is still to the RIGHT
     outPinX(p);
