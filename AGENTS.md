@@ -135,7 +135,7 @@ not a promise:
 | scenario | s | guards |
 |---|---|---|
 | order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 · named 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes · a new session's own file name, adopted from `get_state` |
-| tables 7 | 7 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll |
+| tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 | 11–12 | lazy bodies + one scroll per batch · composer wiring |
 | drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel |
@@ -161,8 +161,9 @@ not a promise:
   same day (13→16 s), when the sidebar step grew to cover both tiers and the ✕
   collision (2026-11-26, side 12→22 s), and when the code-block half of `tables` and the
   code-block drag of `drawer` landed the same day (drawer 16→17 s; `tables` re-measured at
-  7 s with its new half — the waits overlap):
-  **`core` = 93 s (14 guards), `all` = 262 s (26 guards), one
+  7 s with its new half — the waits overlap), and when `tables` grew its nested half and
+  `tools/realhistory.mjs` arrived the same day again (`tables` 7→9 s, `all` 262→263 s):
+  **`core` = 93 s (14 guards), `all` = 263 s (26 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -178,7 +179,11 @@ set as a token no scenario matches — `core+windows` silently ran one scenario)
   whole device pixels (coverage per edge). `tools/live_fold.py` exercises the server's fold;
   `tools/pushcheck.py` verifies a VAPID signature the way a receiver would;
   `tools/check_i18n.mjs` the dictionaries; `tools/dupprobe.py` how much of app.js's narration
-  is retyped from the docs.
+  is retyped from the docs; `tools/realhistory.mjs [port]` (~17 s, read-only: one
+  `get_messages` from a live server and nothing else) drives the current client with a REAL
+  session's history and prints bubbles painted, nested wrappers, and every uncaught page
+  error with the frame that threw — the only probe that measures «a whole session is
+  missing» rather than a fixture's shape, and it exits non-zero on any exception.
 - `tools/servercheck.py` runs the security guards (44 checks, ~2 s, no browser): a real
   server.py in a /tmp sandbox with its own `sessions_dir` **and its own VAPID key** (the push
   store lives next to the key, so a sandbox that overrode only the sessions dir would write a
@@ -508,6 +513,14 @@ page asks: `GET /api/live_turn`.
   sideways twin of `markMore()` (same `> 0.5px` gates, `--fader`/`--fadel` ramped against the band's
   **own width** — `fadeRampX()` reads it, so CSS and JS cannot drift). The wrapper makes the `<pre>` a
   **grandchild** of the markdown box, so every marking door asks for `.prebox > pre`, never `.md > pre`.
+- **A wrapper is anchored to the block's OWN parent, never to the markdown box** (`t.parentNode
+  .insertBefore(w, t)`, same in `wrapPres`): markdown hands a fenced block or a table indented two
+  spaces under a list item (or anything inside a blockquote) to the `<li>`, and `insertBefore` wants a
+  **direct child** of the node it is called on — with `el` it throws, and a throw inside `renderMessage`
+  kills the whole redraw loop, so one such block hides every turn after it («a session ends in the
+  middle, pi shows it fine», reported 2026-11-26: 214 of 369 bubbles painted, one
+  `NotFoundError`). `tables`'s nested half asserts both the scroller and the tail of a batch; the
+  instrument that saw it is `tools/realhistory.mjs`.
   Tool boxes (`.targs`/`.tres`/`.tdiff`) stay `pre-wrap` **on purpose** — that text is already windowed
   («⋯ N linhas anteriores omitidas»), capped in height, owns a tail-pin, and a diff's lines carry
   backgrounds that go wrong sideways; `tables` asserts both declarations so nobody «unifies» them.

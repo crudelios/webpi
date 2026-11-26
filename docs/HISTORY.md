@@ -4335,3 +4335,98 @@ chars):
 sobrepõem-se), `drawer` **16 → 17 s**, `core` **93 s** (sem mudança), `all` **260 → 262 s** (26
 cenários: 24 OK e os dois vermelhos já conhecidos de corridas carregadas — `groups` com o pico
 83 contra a tolerância 81, e `push`; nenhuma das duas áreas está neste diff).
+
+## 2026-11-26 — uma sessão inteira desaparecia a meio: o *wrapper* ancorado no sítio errado
+
+A queixa: «esta sessão está avariada no webpi, não mostra tudo e acaba a meio; no pi
+funciona», e depois, mais preciso: «acaba com o *thinking* ’Let me start with the CSS.’;
+é como se se tivesse corrompido, mais nada aparece. Sessões novas parecem funcionar».
+
+**A avaria não era nem o *pager* nem o link — era uma exceção no meio do redesenho.**
+Primeiro o terreno, sem conjeturas: `~/.pi/agent/sessions/--home-…webpi--/` tinha o
+ficheiro dessa sessão com 2 846 203 bytes, 709 entradas, **duas** compactações e **três**
+*folhas* (uma segunda variante de 21 entradas, terminada às 22:05, que não está no ramo
+atual). Depois medi o que o *bridge* entrega de verdade, com um `curl` do SSE do servidor a
+viver + um `POST /api/command {"type":"get_messages"}` (só leitura; ficou em
+`/tmp/sse_probe.txt`): **358 mensagens, 1 436 741 bytes numa linha só**, e dentro delas a
+frase citada exatamente no **índice 208 de 358** — o `thinking` dessa mensagem acaba em
+`Let me start with the CSS.`. O servidor, portanto, dava tudo; o ecrã parava ali.
+
+Para não adivinhar, alimentei o *cliente real* com essa resposta real: *sandbox* do
+`uitest` (static/ + server.py + `pi_idle`) com o `get_messages` *stubbed* com o array
+verdadeiro, `Runtime.enable` a recolher `exceptionThrown`. Saída: **214 bolhas pintadas,
+1 exceção sem dono** —
+
+    Uncaught (in promise) NotFoundError: Failed to execute 'insertBefore' on 'Node':
+      The node before which the new node is to be inserted is not a child of this node.
+      wrapPres@app.js:821 < renderMd@app.js:780 < materialize@app.js:3162
+      < addThinkingMd@app.js:3880 < renderMessage@app.js:3337 < batchScroll@app.js:452
+
+**A causa, em dois níveis.** Ao nível do *DOM*: `marked` entrega a um `<li>` um bloco
+cercado ou uma tabela indentados dois espaços debaixo de um item de lista (o pensamento
+de 21:31 tinha literalmente `- resize: …` seguido de `` - `` + fence indentado). O `<pre>`
+fica **neto** da caixa `.md`, não filho dela. E `wrapPres` fazia `el.insertBefore(w, p)` —
+`insertBefore` exige um **filho direto** do nó onde é chamado. Ao nível do desenho: essa
+exceção nascia dentro de `renderMessage`, dentro do lote de `sessionReady`, e **não havia
+quem a apanhasse** — o ciclo morria ali e as 150 mensagens seguintes simplesmente nunca
+eram pintadas. Daí «acaba a meio» e «no pi funciona»: o TUI tem outro desenhador.
+
+**A regra, então:** o *wrapper* ancora-se ao **próprio pai do bloco** (`t.parentNode
+.insertBefore(w, t)`, idem em `wrapPres`), nunca à caixa markdown. Corrigidos os dois
+(`wrapTables` tinha a mesma forma latente desde a sessão de hoje de manhã — nunca tinha
+apanhado uma tabela dentro de um item de lista).
+
+**A prova com o instrumento que ficou no repositório** — `tools/realhistory.mjs`
+(~17 s; lê só: um `get_messages` a um servidor a viver e nada mais; sai com código ≠ 0
+perante qualquer exceção) — `node tools/realhistory.mjs`:
+
+    a resposta get_messages do servidor: 358 mensagens, 1.37 MB de JSON numa linha só
+    depois da correção : bolhas 369 (filhos 371) · preboxes 46 (aninhados 3)
+                         última bolha: "user⋯Esta sessão está avariada no webpi…" · exceções 0
+    wrapPres revertido : bolhas 214 (filhos 215) · preboxes 26 (aninhados 0)
+                         última bolha: "💭 reasoningLine 2429: el.querySelector('.targs')…" · exceções 1
+
+Ou seja: a última bolha passa a ser a última mensagem real, e a mensagem que antes era o
+fim do ecrã («…Line 2429…» / o *thinking* citado) passa a ter ao lado o texto e o *tool
+call* que lhe seguiam — visível também no `git`-less *probe*: `Avançando. Primeiro o CSS…`
+volta a aparecer logo a seguir.
+
+**O que a sonda nova afirma** (metade `aninhado` do `tables`, 7 → 9 s): que `marked`
+aninhou mesmo (`nestedPre`/`nestedTbl`, para a guarda não ficar vacua se o *parser*
+mudar), que **cada caixa** do *fixture* — percorridas todas, não «a primeira que
+aparecer», que foi o primeiro erro desta sonda: a primeira correspondência era o bloco
+curto e a longa ficava por medir — é `pre`, `position: relative`, banda colada ao tope da
+caixa, e a que tem quarto rola até ao fim com a faixa a entregar-se à esquerda
+(`--fadel > 0.98`, `--fader < 0.02`); que a tabela aninhada tem quarto 329 e chega lá; que
+nenhum *wrapper* se empilha num re-render; que **um lote de 10 mensagens com esse bloco no
+meio pinta as 18 bolhas e a última está no ecrã**; e zero exceções da página
+(`error` + `unhandledrejection`) e zero `throws` capturados no `addMsgMd`/`renderMessage`.
+
+**As mutações, ambas repostas por texto exato e `cmp` («byte-clean»):**
+
+    A  `wrapPres` de volta a `el.insertBefore(w, p)`
+       → «lote: pintou 11 bolhas, a última visível: false · throws capturados:
+          ["pre: NotFoundError …", "lote: NotFoundError …"]» — o simtpoma do utilizador,
+          reproduzido e nomeado
+    B  `wrapTables` de volta a `el.insertBefore(w, t)`
+       → «tabela: NotFoundError …, nestedTbl=false, tblAll=0, reTbl=0» — a mesma forma,
+          no outro *wrapper*
+    C  `wrapPres` revertido, desta vez em tools/realhistory.mjs sobre a sessão real
+       → 214 bolhas, uma exceção com o *frame* `wrapPres@app.js:825 < renderMd < materialize
+          < addThinkingMd`
+
+**Lições de *harness*:** (1) *um `ev()` que rebenta devolve `__err` e perde todas as
+bandas* — por isso os `addMsgMd`/lote do *fixture* passam a ir em `try/catch` que regista
+o nome do erro: a mutação A passou a dizer «11 de 18, a última não está no ecrã» em vez de
+imprimir só o `__err`. (2) *percorrer todos os elementos, não o primeiro* — medir a
+primeira correspondência de `.md li .prebox` apanhou o bloco curto (`room 0`, sem faixa,
+tudo legítimo) e deixou a caixa longa por aferir; a sonda boa varre e imprime **cada**
+caixa com a sua cabeça de 12 caracteres.
+
+**Não fiz (e fica perguntado):** nada no redesenho **apanha** exceções por mensagem. Uma
+mensagem que rebente continua a comer tudo o que vem depois — hoje corrigido porque o
+*bug* foi corrigido. Uma porta de resiliência (`try/catch` por mensagem, com uma linha
+visível «não consegui mostrar esta mensagem» + o erro na consola) transformaria o cata-
+clismo silencioso num relato visível; não a implementei sem o utilizador decidir, porque
+esconde bugs que de outra forma se veem — e é exatamente a fronteira que o `AGENTS.md`
+proíbe atravessar sem o dizer.
