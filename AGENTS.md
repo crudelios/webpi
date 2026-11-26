@@ -62,9 +62,9 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 | words, tooltips, i18n values, colours, padding, one number in a token, an existing rule moved between two rules | `node -e "new Function(require('fs').readFileSync('static/app.js','utf8'))"`; plus `node tools/check_i18n.mjs` if strings changed | < 2 min |
 | the layout, geometry or gestures of **one** region (chat, composer, drawer, sidebar, nav popup, kebab) | that region's scenario, one run | 6–38 s |
 | `static/vendor/**` (a library bump) | `python3 tools/vendorcheck.py` (provenance of what we ship, ~0.1 s); for marked also `tools/markdiff.mjs` then `tools/markshot.mjs`; `--scenario net` **only if the file name changed** (SHELL in sw.js) | ~1 min + the render probes |
-| behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 87 s |
+| behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 93 s |
 | `server.py`, protocol, SSE lifecycle, security guards, deletion, push | `tools/servercheck.py` (the confinement guards, 44 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
-| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, the EventHub ring) | `--scenario all` | 249 s |
+| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, `renderMd`, the EventHub ring) | `--scenario all` | 253 s |
 
 Rules of the same rank as the table:
 
@@ -119,8 +119,8 @@ about a broadcast it never had to cross. If you add a guard about anything that 
 process — a second window, an SSE lifecycle, a push — ask the same question: does this claim
 live in the page, or in the pipe?
 
-    core      order merge lazy resume reload resync compact tail net lang write bash shell
-    area      sep pin nav side groups bulk composer drawer windows
+    core      order merge lazy resume reload resync compact tail net lang write bash shell named
+    area      sep pin nav side groups bulk composer drawer windows tables
     deep      push real
     all       everything
 
@@ -131,10 +131,11 @@ not a promise:
 
 | scenario | s | guards |
 |---|---|---|
-| order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes |
+| order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 · named 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes · a new session's own file name, adopted from `get_state` |
+| tables 7 | 7 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
-| lazy 11 · composer 12 · side 12 · drawer 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · sidebar collapse tiers · the drawer gestures |
-| compact 17 · windows 19 · resync 21 · reload 22 · net 25 | 17–25 | frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock |
+| lazy 11 · composer 12 · side 12 | 11–12 | lazy bodies + one scroll per batch · composer wiring · sidebar collapse tiers |
+| drawer 16 · compact 17 · windows 19 · resync 21 · reload 22 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table keeping its own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock |
 | push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
@@ -152,8 +153,10 @@ not a promise:
   exactly the property the check exists to keep.
 - `node tools/uitest.mjs` with **no `--scenario` runs the core tier**, not the whole suite;
   `--scenario all` is a deliberate choice. Measured sequentially, 2026-11-23 (re-measured when
-  `windows` joined the area tier, and re-measured after the nav and groups probes were added):
-  **`core` = 87 s (13 guards), `all` = 249 s (24 guards), one
+  `windows` joined the area tier, when the nav and groups probes were added, when `named` and
+  `tables` were added on 2026-11-26, and when the drawer probe grew the table-gesture step the
+  same day (13→16 s):
+  **`core` = 93 s (14 guards), `all` = 253 s (26 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -217,6 +220,10 @@ set as a token no scenario matches — `core+windows` silently ran one scenario)
   for the busy line, the wake lock and `syncLiveTail`; `isCompacting` for the 🗜 line.
   **An async state answer may be older than the last event** — it only speaks when
   `sentAt >= compactEventAt`, so a stale answer never clears something that is live.
+- **A new session's file name is pi's own**: `get_state`'s `sessionFile` carries it from the
+  first instant, while the file itself may not exist yet (pi writes it at the first turn). The
+  page adopts it only while it holds NO identity — the path the bridge handed `--session` is
+  also the sidebar row's `data.path`, and a second spelling would un-highlight the running row.
 - **The log is an instrument.** `server.py` reconfigures stdout to line buffering (the
   manager redirects it to a file; block-buffered CPython kept every line forever). GET and
   static noise is suppressed; what stays is: `sse open/close client=<window id> …`,
@@ -482,6 +489,11 @@ page asks: `GET /api/live_turn`.
   wrote it (killed mid-run). The card says so via `[data-interrupted]`, which a language
   swap re-words — **unless a turn is open and it is the tail bubble**, which is
   `syncLiveTail()`'s case.
+- **A markdown table never squeezes into the bubble's width**: `renderMd` → `wrapTables()` puts
+  every table in a `.mdscroll` scroller (the same pattern as `.md pre`) and the table keeps its
+  natural `max-content` width with `min-width:100%`, so a small one still fills the bubble. The
+  rule it replaced (`display:inline-block` + `overflow-x` on the table itself) could never
+  scroll: shrink-to-fit caps that box at the bubble's width, so the columns just wrapped.
 
 ### Tool cards: what is typed, what is shown
 
@@ -618,6 +630,11 @@ page asks: `GET /api/live_turn`.
   re-runs `applySide()` on a tier crossing. Collapsing re-runs `autoGrow()` (the composer's
   line count is measured in LINES and nothing else observes a width change), re-syncs
   `--extL/--extR`, and the chat's ResizeObserver re-anchors the FABs.
+- **A sideways drag inside a box that can scroll that way belongs to the box, never to the
+  drawer**: `scrollerWants()` (the gesture's lock) hands the finger to the nearest horizontal
+  scroller that has room in the direction of the drag — sliding a table or a code block across a
+  phone was opening the sidebar. At the box's end the same drag IS the swipe; the decision is
+  made once per finger, and a box the finger is inside gets no `preventDefault()`.
 - **Two big groups, header == the toggle**: `GROUPS` in app.js is the table of
   `[id, storageKey]`; open is the default (`'shut'` in localStorage opts out) and
   `applyGroups()` is the one painter. **`aria-expanded` is the single source of truth** —

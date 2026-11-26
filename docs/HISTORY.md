@@ -4005,3 +4005,160 @@ estão lavrados como **decididos**, que é a diferença entre uma nota e uma dec
 Fecho do dia: árvore limpa, **28 commits** no dia (o repositório começou hoje; `git log` é o registo, não esta linha), suite completa **24/24 em 249 s**, `servercheck.py`
 44/44, `vendorcheck` 3/3, `check_i18n` 184/184. Uma única coisa viva fica à espera de um
 reinício do `server.py`: a contagem de compactações na barra lateral.
+
+## 2026-11-26 — duas queixas: «(nova)» para sempre, e tabelas espremidas
+
+Duas coisas pedidas pelo utilizador, cada uma com o seu cenário novo no *harness*.
+
+### A sessão nova diz o nome do ficheiro no instante em que pi o escolhe
+
+Queixa: «numa nova sessão, dá para associar logo o nome do ficheiro da sessão? Fica a
+aparecer como `(novo)` até reabrir a sessão». O sítio é o `#activeInfo`, que só tem o que a
+página sabe: para uma sessão nova, o `POST /api/launch` respondeu `sessionPath: null` e o
+`hello` diz o mesmo, porque o `PiBridge` só conhece o caminho que **ele** passou a
+`pi --session` — que é nada.
+
+**O que pi sabe, medido** (a sonda fica executável: `mkdir /tmp/pitest` e corre-la):
+
+    cd /tmp/pitest && printf '{"type":"get_state","id":"a"}\n' | timeout 20 pi --mode rpc \
+      | grep -o '"sessionFile":"[^"]*"'
+    # → "sessionFile":"/home/…/sessions/--tmp-pitest--/2026-11-26T17-07-48-155Z_01a218d3-….jsonl"
+    ls ~/.pi/agent/sessions/--tmp-pitest--/     # → vazio
+
+Ou seja: pi **escolhe o nome logo no arranque**, mas só escreve o ficheiro à primeira volta
+(o `get_state` responde um caminho que ainda não existe em disco). Portanto a resposta já
+está no sítio em que a página pergunta — `refreshState()`, que é um `get_state` — e não há
+nada a inventar no servidor.
+
+**A regra**: `refreshState()` adopta `st.sessionFile` **só quando a página não tem
+identidade nenhuma** (`!activeSession`). A identidade que o *bridge* escolheu (o caminho que
+foi ao `--session`) é exactamente o `data.path` da linha da barra lateral; uma grafia
+diferente entre os dois — `sessions_dir` por baixo de um *symlink*, por exemplo —
+des-ligaria o `.live` da linha que está a correr. Um `get_state` seguinte com outro caminho
+não reescreve nada, e isso também é verificação.
+
+**O design rejeitado, e o motivo exacto**: fazer o *bridge* autoridade (capturar o
+`sessionFile` do `get_state` que passa pelo `_read_stdout` e reportá-lo em `/api/status` e no
+`launched`). Com isso a linha 1042 de `app.js` passaria a gravar em `localStorage` o caminho
+de uma sessão que o utilizador pode nunca ter usado — e o auto-*resume* do `hello` iria
+bater numa recusa «nonexistent session» em cada abertura, sem porta de saída. A sonda acima é
+o que prova que esse estado é comum (sessão nova, nada digitado, *tab* fechada). Se alguém
+quiser essa variante outra vez, tem de levar consigo uma resposta para «o ficheiro nunca
+existiu» — é isso que falta nela.
+
+**Sonda nova: `named`** (tier `core`, ~6 s). Deixa a página no estado de «Nova sessão»
+(`updateStatus(true, cwd, null)`), mede o *placeholder* (tem de ser `'(' + T('new_file') + ')'`,
+não uma string fixa), responde um `get_state` com `sessionFile`, e exige:
+o nome-base no `#activeInfo`, a mesma path em `activeSession` e em `LAST_ST[2]` (é o que uma
+troca de idioma volta a reproduzir), e `activeSession` inalterada por uma resposta seguinte
+com outro caminho. No fim repõe `activeCwd`, `activeSession` e `LAST_ST` exactamente como
+os apanhou.
+
+    MUTAÇÃO (a adopção desligada: `if (false && !activeSession && st.sessionFile)`)
+      → named vermelho: «after get_state: "(new)" — identity null»
+    RESTAURO por texto exacto; `git diff` mostra só os dois blocos acrescentados.
+
+### Uma tabela *markdown* deixa de ser espremida: o *wrapper* é que faz de *scrollbar*
+
+Queixa: «em *mobile*, o formatador *marked* para tabelas torna-as muito estreitas. Dá para
+criar um *scrollbar* horizontal e alargar as tabelas?»
+
+A regra que estava no `app.css` já **pedia** o *scrollbar* e era justamente o problema:
+
+    .md table { … display: inline-block; max-width: 100%; overflow-x: auto; }
+
+`display:inline-block` põe a própria tabela como caixa *shrink-to-fit*: a fórmula
+`min(max(preferred-minimum, available), preferred)` **capa** essa caixa pela largura do
+*container*, por dentro da qual o *table layout* então encolhe as colunas. Ou seja, a tabela
+nunca chegava a exceder a caixa — o `overflow-x` nunca tinha nada para mostrar. Medido com a
+regra antiga, janela de 390 px, tabela de 6 colunas: `tableW=313`, `wrapSW=337`,
+`room=0 px`, `scrolled=0`, e o cabeçalho com **76 px de texto** (4 linhas embrulhadas) — o
+`oneLine` é `false`. Uma tabela de 2 colunas ficava com **55 px**: um selo no meio do *bubble*.
+
+A regra nova faz o que `.md pre` já fazia: **um *wrapper* é o *scroll*-box** (`wrapTables()`
+em `renderMd`, depois do `sanitize`, porque o `marked` escreve a tabela e o DOMPurify nunca
+tem de preservar uma caixa que nós inventámos), e a tabela fica com `width: max-content` com
+`min-width: 100%` — natural quando é larga, cheia quando é pequena. Depois:
+
+    wide  : wrapW=313 wrapSW=1075 tableW=1075 room=762 scrolled=762 oneLine=true textH=20
+    narrow: wrapW=313 tableW=313 (enchente) scrolled=0
+    re-render do mesmo .md: 1 wrapper, 1 wrapper (um texto vivo é re-renderizado a cada delta)
+    página: chatX=0 docX=0 (o documento nunca cresce para o lado)
+
+As margens saem do `table` para o `wrapper`, e não se somam duas vezes: com
+`overflow-x:auto` o eixo `y` computa para `auto`, o *wrapper* é um *scroll container* (BFC) e
+as margens do filho deixam de atravessá-lo — por isso o `table` fica com `margin: 0`.
+
+**Sonda nova: `tables`** (tier `area`, ~7 s, com `--shots` recortado para o *bubble* da
+própria fixture). Mede as duas tabelas, exige `tableW > wrapW·1,5`, `scrolled == room`,
+célula de cabeçalho de uma linha, `|tableW − wrapW| ≤ 1` na pequena, `reW === 1`, e
+`chatX/docX ≤ 0`. O `read()` **cai para o `.md`** quando não há `wrapper`, para que a mutação
+mostre o aperto em vez de um buraco na medição.
+
+    MUTAÇÃO (o `wrapTables(el)` retirado de `renderMd`)
+      → tables vermelho: wrapped=false, room 0px, textH=76, tableW=313
+    RESTAURO por texto exacto; o CSS foi comparado byte a byte com o instantâneo
+    pré-mutação (`diff /tmp/app.css.new static/app.css` → sem diferença), porque
+    `git checkout` comes os dois blocos novos que ainda não iam commitados.
+
+### O *harness*: números re-medidos na mesma altura
+
+Dois cenários novos entraram nas tabelas do `AGENTS.md`, e as custas foram re-medidas
+sequencialmente hoje, não estimadas: **`core` = 93 s (14 cenários)**, **`all` = 251 s
+(26 cenários, 0 PROBLEM)**, `named` 6 s, `tables` 7 s. A linha de rodapé do `uitest.mjs`
+dizia «core ~90s · one area ~10s · all ~220s» — os ~220 já estavam a contradizer os 249 s do
+`AGENTS.md`; passou a citar os números medidos hoje (93 / 6–38 / 251) e a data.
+
+### O *scrollbar* novo comeu o gesto do *drawer* (26-11-2026)
+
+Queixa no mesmo dia das tabelas: «no *mobile*, ao fazer *scroll* com *touch* na tabela, ele
+assume a abertura do *sidebar*». Tinha toda a razão e a causa é a do parágrafo anterior: o
+*lock* do `bindPanelDrag` só distinguia «horizontal» de «vertical» (`push ≥ 16` e
+`push ≥ dy·1.3`), e a partir daí `preventDefault()` roubava a sequência ao *browser*. Um
+deslizar de lado sobre uma tabela passou a ser um *swipe* de abertura.
+
+**A regra** (`scrollerWants()` na *lock*, uma linha no `AGENTS.md`): a sequência vai para a
+**caixa horizontal mais próxima do dedo que tenha para onde ir naquela direcção** — a mesma
+regra que o *browser* usa no *scroll chaining*. Consequências deliberadas:
+
+- à **beira** da caixa, sem quarto para esse lado, o mesmo gesto **é** o *swipe* outra vez
+  (abre o *drawer*); é o lado que impede a regra de matar o gesto, e por isso também é verificação;
+- a decisão é tomada **uma vez por dedo** (`st.owned`): uma caixa que fica sem quarto a meio
+  do gesto não entrega o dedo ao *drawer* a meio caminho;
+- dentro da caixa não se chama `preventDefault()`, por isso é o *browser* que a rola;
+- o *walk* pára na primeira caixa que sabe rodar: são também `.md pre` (blocos de código), e
+  qualquer `overflow-x:auto` que venha a existir — a regra não é «a tabela», é «a caixa sob o
+  dedo».
+
+**Medido, com o mesmo dedo nas duas metades** (janela 390×700, tabela com 762 px de quarto,
+puxão de 160 px para a direita):
+
+    a meio da caixa   → o painel não se mexeu (""), o scrim nem apareceu, e a tabela
+                        percorreu 145 px dos 160 do dedo (762 → 617)
+    na beira esquerda → o painel foi atrás do dedo (translateX(-172px)) e abriu; a tabela
+                        ficou em 0 (não lhe pertencia)
+
+**As duas mutações oponentes** (cada uma mata a sua metade nomeada, e só ela):
+
+    MUTAÇÃO A (o `scrollerWants` retirado do lock)
+      → «com quarto: drawer OPENED?!, scrim shown?!, painel translateX(-172px)»
+         — exactamente a queixa do utilizador, reproduzida
+    MUTAÇÃO B (`return true` — a caixa ganha sempre, o quarto ignorado)
+      → «na beira: drawer STILL SHUT?!» — o *swipe* deixava de existir junto a uma tabela
+    Repostas por texto exacto; `grep` confirma as duas linhas no sítio.
+
+**A lição do *harness* (fica como regra de sonda, não como nota):** a primeira versão desta
+metade estava **verde sem medir nada** — o *bubble* novo tinha ficado **abaixo da dobra**
+(`y=750` numa janela de 700), logo os `Input.dispatchTouchEvent` caiam num ponto onde não
+havia nada e «o *drawer* não abriu» era verdade por acaso. Foi apanhado por um
+`document.elementFromPoint` pedido para outro motivo. Agora o *fixture* **estabelece e
+afirma a sua própria posição** (`chat.scrollTop = chat.scrollHeight`, depois
+`hit`/`inChat` do ponto do dedo, e `room > 200`), imprimindo o que apanhou
+(`hit: "TD." dentro de #chat`). É o mesmo par `setGroupTo` / «distance actually held»:
+**uma sonda de posição tem de afirmar a posição que mede.** E o *contraste* entre as duas
+metades é o que prova que a sequência chega mesmo à aplicação naquele sítio — uma primeira
+metade que só passa porque o ponto falhou é uma verificação vazia.
+
+**Custas re-medidas no mesmo dia** (a regra exige): `drawer` **13 → 16 s**; `all`
+**251 → 253 s** (26 cenários, 0 `PROBLEM`), número atualizado no `AGENTS.md` e no rodapé do
+`uitest.mjs`.
