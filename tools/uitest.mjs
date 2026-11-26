@@ -7,8 +7,8 @@
  *   (no --scenario = core: the default is the behaviour tier, never the ~6 min suite)
  *
  * TIERS (see the verification budget in AGENTS.md — pick the cheapest tier the diff fits):
- *   core   the behaviour guards: order merge lazy resume reload resync compact tail net lang write bash shell
- *   area   one region's geometry/gestures: sep pin nav side groups bulk composer drawer — run ONE, the one
+ *   core   the behaviour guards: order merge lazy resume reload resync compact tail net lang write bash shell named
+ *   area   one region's geometry/gestures: sep pin nav side groups bulk composer drawer windows tables — run ONE, the one
  *          whose region is in the diff, never the tier, unless the region was rewritten
  *   deep   the slow fixtures and the push wiring: push real
  *   all    everything (~6 min) — only after a page-global or shared machinery changed
@@ -78,8 +78,9 @@ const SCENARIO = arg("scenario", "core"), PORT = Number(arg("port", 8901));   //
 // seeing, area = one region's geometry (run the one you touched), deep = slow/infra.
 const TIERS = {
   core: ["order", "merge", "lazy", "resume", "reload", "resync", "compact", "tail",
-         "net", "lang", "write", "bash", "shell"],
-  area: ["sep", "pin", "nav", "side", "groups", "bulk", "composer", "drawer", "windows"],
+         "net", "lang", "write", "bash", "shell", "named"],
+  area: ["sep", "pin", "nav", "side", "groups", "bulk", "composer", "drawer", "windows",
+         "tables"],
   deep: ["push", "real"],
 };
 const ALL_SCENARIOS = [...TIERS.core, ...TIERS.area, ...TIERS.deep];
@@ -2601,6 +2602,131 @@ if (want("shell")) {
   console.log(`  edit final : .tdiff ${(q.efin || {}).tdiff}, .targs gone ${(q.efin || {}).targsGone}, draft cleared ${(q.efin || {}).draftCleared}, −/+ lines ${(q.efin || {}).del}/${(q.efin || {}).add} (${JSON.stringify((q.efin || {}).txt)})`);
   console.log(`  in pt        : ${JSON.stringify(q.pt)}`);
   console.log(`  ${ok ? "OK — the command is the command, and the caption follows the language" : "PROBLEM — JSON still showing, or caption missing"}`);
+}
+
+if (want("named")) {
+  // A brand-new session has no file yet (pi writes it at the first turn) and the
+  // bridge never sees one: pi picked the name itself. So the box that names the
+  // FILE stayed «(nova)» until the reader reopened the session — asked 2026-11-26.
+  // get_state is the only authority that carries that path, and refreshState is the
+  // one place that asks it.
+  const named = `(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const realPost = window.postCommand;
+    const SAVE = { cwd: activeCwd, sess: activeSession, last: LAST_ST.slice() };
+    const FILE = '/tmp/nao-existe-ainda/2026-12-04T10-00-00-000Z_01a218d3.jsonl';
+    let file = FILE;
+    const ANSWERS = {
+      get_state: () => ({ model: { id: 'test', input: [] }, thinkingLevel: 'off',
+                          isStreaming: false, isCompacting: false,
+                          sessionFile: file }),
+      get_available_thinking_levels: () => ({ levels: ['off'] }),
+      get_available_models: () => ({ models: [] }),
+      get_session_stats: () => ({ tokens: {}, contextUsage: {} }),
+      get_commands: () => ({ commands: [] }),
+    };
+    window.postCommand = (cmd, cb) => (ANSWERS[cmd.type])
+      ? cb({ type: 'response', success: true, data: ANSWERS[cmd.type]() }) : realPost(cmd, cb);
+    // the state a fresh «Nova sessão» leaves behind: pi running, no identity
+    activeCwd = '/tmp/proj'; activeSession = null;
+    updateStatus(true, activeCwd, null);
+    await wait(150);
+    const before = { info: document.getElementById('activeInfo').textContent.trim(),
+                     sess: activeSession, ph: '(' + T('new_file') + ')', key: LAST_ST[2] };
+    refreshState();
+    await wait(300);
+    const after = { info: document.getElementById('activeInfo').textContent.trim(),
+                    sess: activeSession, key: LAST_ST[2],
+                    base: FILE.split('/').pop() };
+    // an identity the bridge CHOSE (the path it handed --session) is also the path
+    // the sidebar row carries — pi's own spelling of it must not rewrite it
+    file = '/tmp/proj/outro-ficheiro.jsonl';
+    refreshState();
+    await wait(300);
+    const kept = { sess: activeSession, info: document.getElementById('activeInfo').textContent.trim() };
+    window.postCommand = realPost;
+    activeCwd = SAVE.cwd; activeSession = SAVE.sess;
+    updateStatus(SAVE.last[0], SAVE.last[1], SAVE.last[2]);
+    return { before, after, kept, lang: LANG }; })()`;
+  const q = await ev(named, true) || {};
+  const b = q.before || {}, a = q.after || {}, k = q.kept || {};
+  const gotName = a.info === a.base && a.sess && a.sess.endsWith('.jsonl') && a.key === a.sess;
+  const ok = b.info === b.ph && b.key === null && gotName
+    && k.sess === a.sess && k.info === a.info;
+  console.log("a new session names itself at once");
+  console.log(`  before get_state: ${JSON.stringify(b.info)} (placeholder ${JSON.stringify(b.ph)}, identity ${JSON.stringify(b.key)})`);
+  console.log(`  after  get_state: ${JSON.stringify(a.info)} — identity ${JSON.stringify(a.sess)}, replayable in LAST_ST: ${a.key === a.sess}`);
+  console.log(`  a second answer with another path changes nothing: ${JSON.stringify(k.sess)} === ${JSON.stringify(a.sess)}`);
+  console.log(`  ${ok ? "OK — the file name is pi's, adopted from get_state, never rewritten over a chosen one"
+    : "PROBLEM — the box keeps saying «new» until the session is reopened"}`);
+}
+
+if (want("tables")) {
+  // A markdown table squeezed into the bubble's width turns every column into a
+  // narrow strip of wrapped words and the row alignment the table exists for is
+  // gone (asked from a phone: «as tabelas ficam muito estreitas»). The WRAPPER
+  // scrolls, the table keeps its natural width, a small one still fills the
+  // bubble, and the page never gains a horizontal scrollbar of its own.
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(300);
+  const tbs = await ev(`(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const NL = String.fromCharCode(10);
+    const row = (n, w) => '| ' + Array.from({ length: n }, (_, i) => w + ' ' + (i + 1)).join(' | ') + ' |';
+    const wide = row(6, 'coluna numero') + NL + Array.from({ length: 6 }, () => '|---').join('') + '|' + NL + row(6, 'celula comprida numero');
+    const small = '| a | b |' + NL + '|---|---|' + NL + '| 1 | 2 |';
+    const e1 = addMsgMd('assistant', '', wide, null);
+    e1.classList.add('tblprobe');   // so --shots can crop to the fixture's own bubble
+    const e2 = addMsgMd('assistant', '', small, null);
+    await wait(300);
+    const read = (el) => {
+      // WITHOUT the app's rule there is no wrapper at all, and the probe would print
+      // «nothing found»: fall back to the markdown box itself, so a mutation shows the
+      // squeeze (the table's width == the box's width, nothing scrollable) instead of
+      // a hole in the measurement.
+      const w = el.querySelector('.mdscroll') || el.querySelector('.md');
+      const t = w && w.querySelector('table');
+      if (!w || !t) return { wrapped: false, tables: el.querySelectorAll('table').length };
+      const th = t.querySelector('th'), ts = getComputedStyle(th);
+      const lh = parseFloat(ts.lineHeight) || 18;
+      const textH = th.getBoundingClientRect().height - parseFloat(ts.paddingTop) - parseFloat(ts.paddingBottom);
+      w.scrollLeft = 9999;
+      const scrolled = Math.round(w.scrollLeft);
+      w.scrollLeft = 0;
+      return { wrapped: !!el.querySelector('.mdscroll'),
+               wrapW: Math.round(w.clientWidth), wrapSW: Math.round(w.scrollWidth),
+               tableW: Math.round(t.getBoundingClientRect().width), scrolled,
+               oneLine: textH < lh * 1.5, textH: Math.round(textH), lh: Math.round(lh),
+               ox: getComputedStyle(w).overflowX, disp: getComputedStyle(t).display };
+    };
+    const big = read(e1), smallR = read(e2);
+    // a live text bubble is re-rendered on every delta: no second wrapper may stack
+    renderMd(e1.querySelector('.md'), wide);
+    const reW = e1.querySelectorAll('.mdscroll').length;
+    renderMd(e1.querySelector('.md'), wide);
+    const reW2 = e1.querySelectorAll('.mdscroll').length;
+    const page = { chatX: Math.round(chat.scrollWidth - chat.clientWidth),
+                   docX: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
+    window.__tbl = [e1, e2];        // cleaned by the act below, after the shot
+    return { big, smallR, reW, reW2, page }; })()`, true);
+  const bb = (tbs || {}).big || {}, ss = (tbs || {}).smallR || {};
+  const room = bb.wrapSW - bb.wrapW;
+  const ok = bb.wrapped && ss.wrapped
+    && bb.tableW > bb.wrapW * 1.5            // the table kept its natural width
+    && bb.scrolled === room                  // and the wrapper can reach the rest of it
+    && bb.oneLine                            // the header cell never wrapped: no squeeze
+    && Math.abs(ss.tableW - ss.wrapW) <= 1   // a SMALL table still fills the bubble
+    && (tbs.reW === 1 && tbs.reW2 === 1)     // a re-render never stacks a second wrapper
+    && tbs.page.chatX <= 0 && tbs.page.docX <= 0;   // the page itself never scrolls sideways
+  console.log("a markdown table in a bubble");
+  await shot("tables", '.msg.tblprobe');
+  await ev(`(() => { (window.__tbl || []).forEach(e => e.remove()); window.__tbl = []; return 1; })()`);
+  console.log(`  wide  : ${JSON.stringify(bb)}`);
+  console.log(`  narrow: ${JSON.stringify(ss)}`);
+  console.log(`  scrollable room ${room}px, reached ${bb.scrolled}px; wrappers after a re-render ${tbs && tbs.reW}/${tbs && tbs.reW2} (want 1/1); page sideways ${JSON.stringify(tbs && tbs.page)} (want 0,0)`);
+  console.log(`  ${ok ? "OK — the wrapper is the scroller, the table keeps its natural width" : "PROBLEM — squeezed, unscrollable, or the page grew sideways"}`);
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(200);
 }
 
 if (want("composer")) {
@@ -6128,6 +6254,56 @@ if (want("drawer")) {
   const csAfterCtl = await ev(`window.__cs`);
   const ctlOk = csAfterCtl === afterSupTap.cs + 1;
 
+  // (d') a sideways drag that starts INSIDE a table (or a code block) belongs to that
+  //     box, not to the drawer — the reader was opening the sidebar while trying to
+  //     slide a table across the phone (reported 2026-11-26, with the table scrollers).
+  //     The rule is «the box wins WHEN it has somewhere to go», so it is proved by a
+  //     CONTRAST: the same finger path, the same fixture, the box's scrollLeft the only
+  //     thing that differs — mid-table the panel never moves, at the end of the box the
+  //     very same drag is the swipe and the drawer opens. The contrast is also what
+  //     proves the touch sequence reaches the app in that spot: a first case that only
+  //     passes because the point fell under the fold would be a vacuous guard.
+  await reset();
+  const tf = await ev(`(() => {
+    const NL = String.fromCharCode(10);
+    const row = (n, wd) => '| ' + Array.from({ length: n }, (_, i) => wd + ' ' + (i + 1)).join(' | ') + ' |';
+    const md = row(6, 'coluna numero') + NL + Array.from({ length: 6 }, () => '|---').join('') + '|' + NL + row(6, 'celula comprida numero');
+    const el = addMsgMd('assistant', '', md, null);
+    el.classList.add('scprobe');
+    chat.scrollTop = chat.scrollHeight;            // the fixture must be ON SCREEN: a touch
+    const b = el.querySelector('.mdscroll');       // point under the fold hits nothing
+    b.scrollLeft = b.scrollWidth - b.clientWidth;  // at the RIGHT end: a right drag has room
+    const r = b.getBoundingClientRect();
+    const cx = Math.round(r.x + r.width / 2), cy = Math.round(r.y + r.height / 2);
+    const hit = document.elementFromPoint(cx, cy);
+    window.__sc = [el];
+    return { x: cx, y: cy, sl0: Math.round(b.scrollLeft),
+             room: Math.round(b.scrollWidth - b.clientWidth),
+             hit: hit ? (hit.tagName + '.' + hit.className) : null,
+             inChat: !!hit && chat.contains(hit) }; })()`);
+  const fixtureOk = tf.room > 200 && !!tf.inChat && tf.sl0 === tf.room;
+  const midT = await drag({ x: tf.x - 80, y: tf.y }, { x: tf.x + 80, y: tf.y }, 5);
+  await sleep(320);
+  const tBox = await ev(`(() => { const b = document.querySelector('.scprobe .mdscroll');
+    return { sl: Math.round(b.scrollLeft), open: $('sidebar').classList.contains('open'),
+             sc: $('scrim').classList.contains('show') }; })()`);
+  // the box really moved under the finger (headless DOES drive a native touch scroll
+  // for a nested scroller — measured: 145px of a 160px pull)
+  const boxOk = !tBox.open && !tBox.sc && midT.sbT === '' && tf.sl0 - tBox.sl > 40;
+  // the same drag with the box at its LEFT end (no room that way) IS the swipe
+  await ev(`(() => { document.querySelector('.scprobe .mdscroll').scrollLeft = 0; return 1; })()`);
+  const midEnd = await drag({ x: tf.x - 80, y: tf.y }, { x: tf.x + 80, y: tf.y }, 5);
+  await sleep(380);
+  const tEnd = await ev(`(() => { const b = document.querySelector('.scprobe .mdscroll');
+    return { sl: Math.round(b.scrollLeft), open: $('sidebar').classList.contains('open'),
+             sc: $('scrim').classList.contains('show') }; })()`);
+  const endOk = tEnd.open === true && tEnd.sc === true && midEnd.sbT !== '' && tEnd.sl === 0;
+  console.log(`  drag in a table: fixture ${JSON.stringify(tf)} (room ${tf.room}px, the point hits ${JSON.stringify(tf.hit)} inside #chat)`);
+  console.log(`                   with room (at ${tf.sl0}): drawer ${tBox.open ? 'OPENED?!' : 'stays shut'}, scrim ${tBox.sc ? 'shown?!' : 'off'}, panel while dragging ${JSON.stringify(midT.sbT)} (want shut/off/"") — the box itself read ${tBox.sl}px (want ≥40px less — the box took the gesture)`);
+  console.log(`                   at its end (at 0):     drawer ${tEnd.open ? 'opens (good)' : 'STILL SHUT?!'}, scrim ${tEnd.sc}, panel while dragging ${txNum(midEnd.sbT)}px (want open/shown/a number)`);
+  await ev(`(() => { (window.__sc || []).forEach(e => e.remove()); window.__sc = []; return 1; })()`);
+  await reset();
+
   // (d) after the closing snap everything is clean again (no ghost, no inline
   //     transform/transition on the panel or the ✕)
   await sleep(400);
@@ -6141,7 +6317,7 @@ if (want("drawer")) {
   await cdp("Emulation.clearDeviceMetricsOverride");
   await reset();
   await sleep(200);
-  console.log(`  ${shortOk && diagOk && backOk && openOk && nudgeOk && closeOk && supOk && ctlOk && cleanOk && errs.length === 0 ? "OK — both swipes track the finger, snap at 30%, the ✕ rides as a ghost, nothing inline survives, and the tap after a drag is suppressed" : "PROBLEM — see the flags above"}`);
+  console.log(`  ${shortOk && diagOk && backOk && openOk && nudgeOk && closeOk && supOk && ctlOk && boxOk && endOk && cleanOk && errs.length === 0 ? "OK — both swipes track the finger, snap at 30%, the ✕ rides as a ghost, nothing inline survives, the tap after a drag is suppressed, and a table keeps its own sideways drag" : "PROBLEM — see the flags above"}`);
 }
 
 if (want("windows")) {
@@ -6531,7 +6707,7 @@ ws.close(); chrome.kill(); server.kill(); await sleep(600);   // let chromium cl
 {
   const ran = ALL_SCENARIOS.filter((n) => want(n));
   console.log(`\nharness ran ${ran.length} scenario(s) [${ran.join(" ")}] in ${((Date.now() - T0) / 1000).toFixed(0)}s`
-    + `\n  tiers: core ~90s · one area ~10s · all ~220s — pick the cheapest the diff fits (AGENTS.md).`);
+    + `\n  tiers: core ~93s · one area 6–38s · all ~253s (measured 2026-11-26) — pick the cheapest the diff fits (AGENTS.md).`);
 }
 console.log(KEEP ? "  sandbox kept for eyeballing: " + box : "  sandbox removed (pass --keep to keep it)");
 if (!KEEP) { try { rmSync(box, { recursive: true, force: true }); } catch (e) { console.log("  (sandbox left behind:", e.code + ")"); } }

@@ -776,8 +776,25 @@ function postCommand(cmd, handler) {
 function renderMd(el, text) {
   if (window.marked && window.DOMPurify) {
     el.innerHTML = DOMPurify.sanitize(marked.parse(text));
+    wrapTables(el);
   } else {
     el.textContent = text;
+  }
+}
+
+// A markdown table is the one block that CANNOT be wrapped into the bubble's width:
+// squeezed, every column becomes a narrow strip of wrapped words and the row
+// alignment the table exists for is gone (asked from a phone: «as tabelas ficam
+// muito estreitas»). So the table gets a scroller of its own, the same pattern as
+// `.md pre`: the wrapper owns the scroll, the table keeps its natural width. The
+// wrapper is made here, after the sanitize, because marked writes the table itself
+// and DOMPurify must never be asked to keep a wrapper we invented.
+function wrapTables(el) {
+  for (const t of el.querySelectorAll('table')) {
+    const w = document.createElement('div');
+    w.className = 'mdscroll';
+    el.insertBefore(w, t);
+    w.appendChild(t);
   }
 }
 
@@ -1058,6 +1075,20 @@ function refreshState() {
     // greeting. No-op when the bar is not offline, so nothing else changes.
     clearOffline();
     const st = r.data;
+    // A NEW session's file name is pi's own (timestamp + id) and pi knows it from the
+    // first instant, while the bridge only ever saw what it passed to `pi --session`:
+    // nothing. So the box that names the FILE stayed «(nova)» until the reader
+    // reopened the session (asked 2026-11-26). get_state is the authority that
+    // carries the path, and this answer is itself proof pi is running (the POST is
+    // refused otherwise).
+    // Only a session with NO identity yet adopts one: an identity the bridge chose
+    // (the path it handed `--session`) is also the path the sidebar row carries, and
+    // a spelling difference between the two would un-highlight the running row.
+    // The file may not exist on disk yet — pi writes it at the first turn — and that
+    // does not change the name, only when the sidebar gains a row to emphasise.
+    if (!activeSession && st.sessionFile) {
+      updateStatus(true, activeCwd || LAST_ST[1], st.sessionFile);
+    }
     // re-sync the "running" state (possibly lost during an SSE reconnect)
     streaming = !!st.isStreaming;
     updateSendBtn();
@@ -5092,12 +5123,32 @@ function closeSidebar(animate = true) {
 //           what sits under the panel.
 const isMobile = () => window.matchMedia('(max-width: 760px)').matches;
 const sbEl = $('sidebar');
+
+// A sideways drag that starts inside a box which can scroll THAT way belongs to the
+// box, never to the drawer: sliding a table (or a code block) across a phone was
+// opening the sidebar instead (reported 2026-11-26, the day the table scrollers
+// arrived). The box wins only when it has somewhere to go in the direction of the
+// finger — the same rule the browser uses for scroll chaining — so at the END of a
+// table a sideways drag is the swipe again and the drawer opens. The walk stops at
+// the nearest such box: it is the thing under the reader's finger.
+function scrollerWants(node, root, dx) {
+  for (let el = node; el && el !== root; el = el.parentElement) {
+    const ox = getComputedStyle(el).overflowX;
+    if (ox !== 'auto' && ox !== 'scroll') continue;
+    const room = el.scrollWidth - el.clientWidth;
+    if (room < 2) continue;
+    // the content follows the finger: a right drag reveals what is on the LEFT
+    return dx > 0 ? el.scrollLeft > 0 : el.scrollLeft < room - 1;
+  }
+  return false;
+}
+
 function bindPanelDrag({ target, dir, ghost, gate, onArm, onRelease }) {
-  let st = null;                        // { x0, y0, dx, dragging } of the live finger
+  let st = null;                        // { x0, y0, dx, dragging, owned } of the live finger
   target.addEventListener('touchstart', e => {
     if (!isMobile() || e.touches.length !== 1 || !gate()) return;
     const t = e.touches[0];
-    st = { x0: t.clientX, y0: t.clientY, dx: 0, dragging: false };
+    st = { x0: t.clientX, y0: t.clientY, dx: 0, dragging: false, owned: false };
   }, { passive: true });
   target.addEventListener('touchmove', e => {
     if (!st) return;
@@ -5106,8 +5157,14 @@ function bindPanelDrag({ target, dir, ghost, gate, onArm, onRelease }) {
     const dy = Math.abs(t.clientY - st.y0);
     const push = dir * st.dx;           // how far the finger pushes the panel
     if (!st.dragging) {
+      if (st.owned) return;             // this finger was handed to a scroller already
       // only clear horizontal drags; vertical scrolling wins
       if (push < 16 || push < dy * 1.3) return;
+      // …and a horizontal drag inside a box with room to scroll wins for that box:
+      // no `preventDefault()`, so the browser scrolls it and the panel never moves.
+      // Decided ONCE per finger, or a box that runs out of room mid-drag would hand
+      // the same gesture to the drawer half-way through.
+      if (scrollerWants(e.target, target, st.dx)) { st.owned = true; return; }
       st.dragging = true;
       if (onArm) onArm();
       sbEl.style.transition = $('closeMenu').style.transition = 'none';

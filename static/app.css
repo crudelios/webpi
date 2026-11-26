@@ -639,7 +639,18 @@
   .md pre { background: #0c0e12; border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; overflow-x: auto; margin: .4em 0 .7em; }
   .md pre code { background: none; border: none; padding: 0; }
   .md blockquote { border-left: 3px solid var(--border); margin: .4em 0; padding: .1em .8em; color: var(--muted); }
-  .md table { border-collapse: collapse; margin: .5em 0; font-size: 13px; display: inline-block; max-width: 100%; overflow-x: auto; }
+  .md table { border-collapse: collapse; margin: 0; font-size: 13px; }
+  /* A table is the one markdown block that cannot be wrapped into the bubble's width:
+     squeezed, every column becomes a narrow strip of wrapped words and the row
+     alignment the table exists for is gone (asked from a phone, 2026-11-26: «as tabelas
+     ficam muito estreitas»). The wrapper is the scroller — the same pattern as `.md pre`
+     above — and the table keeps its natural width; the min-width is what keeps a
+     SMALL table filling the bubble instead of sitting in it as a postage stamp.
+     What this replaces was `display:inline-block; max-width:100%; overflow-x:auto`
+     on the table itself, which never scrolled: shrink-to-fit caps that box at the
+     bubble's width, so the columns just squeezed inside it and no bar appeared. */
+  .mdscroll { overflow-x: auto; margin: .5em 0; }
+  .mdscroll > table { width: max-content; min-width: 100%; }
   .md th,.md td { border: 1px solid var(--border); padding: 4px 9px; }
   .md a { color: var(--accent); }
   .md hr { border: none; border-top: 1px solid var(--border); margin: .8em 0; }
