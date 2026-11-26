@@ -72,8 +72,9 @@ Rules of the same rank as the table:
   token, a syntax check plus an eyeball *is* the verification — do not open Chromium.
 - **Never loosen an assertion to make a run green.** Fix the app, or delete the guard and
   write the reason next to it. A green run you had to negotiate is worse than a red one.
-- If a scenario is red and its area is **not** in your diff, say so and move on. Three
-  scenarios are timing-dependent in `--scenario all`: `order`, `net`, and `groups`'s
+- If a scenario is red and its area is **not** in your diff, say so and move on. Four
+  scenarios are timing-dependent in `--scenario all`: `order`, `net`, `push` (red in two of
+  three loaded runs on 2026-11-26, green alone in 31 s), and `groups`'s
   `motionOk` — its `trA.peak <= GROUP_PEAK_MAX` term read **83** against the 81
   tolerance in a loaded run (2026-11-26), green alone and green twice with `side` right
   before it. Do not widen the tolerance on the strength of one loaded run.
