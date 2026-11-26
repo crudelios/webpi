@@ -64,7 +64,7 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 | `static/vendor/**` (a library bump) | `python3 tools/vendorcheck.py` (provenance of what we ship, ~0.1 s); for marked also `tools/markdiff.mjs` then `tools/markshot.mjs`; `--scenario net` **only if the file name changed** (SHELL in sw.js) | ~1 min + the render probes |
 | behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 93 s |
 | `server.py`, protocol, SSE lifecycle, security guards, deletion, push | `tools/servercheck.py` (the confinement guards, 44 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
-| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, `renderMd`, the EventHub ring) | `--scenario all` | 260 s |
+| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, `renderMd`, the EventHub ring) | `--scenario all` | 262 s |
 
 Rules of the same rank as the table:
 
@@ -134,10 +134,10 @@ not a promise:
 | scenario | s | guards |
 |---|---|---|
 | order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 · named 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes · a new session's own file name, adopted from `get_state` |
-| tables 7 | 7 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways |
+| tables 7 | 7 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 | 11–12 | lazy bodies + one scroll per batch · composer wiring |
-| drawer 16 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table keeping its own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel |
+| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel |
 | push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
@@ -157,9 +157,11 @@ not a promise:
   `--scenario all` is a deliberate choice. Measured sequentially, 2026-11-23 (re-measured when
   `windows` joined the area tier, when the nav and groups probes were added, when `named` and
   `tables` were added on 2026-11-26, and when the drawer probe grew the table-gesture step the
-  same day (13→16 s), and when the sidebar step grew to cover both tiers and the ✕
-  collision (2026-11-26, side 12→22 s):
-  **`core` = 93 s (14 guards), `all` = 260 s (26 guards), one
+  same day (13→16 s), when the sidebar step grew to cover both tiers and the ✕
+  collision (2026-11-26, side 12→22 s), and when the code-block half of `tables` and the
+  code-block drag of `drawer` landed the same day (drawer 16→17 s; `tables` re-measured at
+  7 s with its new half — the waits overlap):
+  **`core` = 93 s (14 guards), `all` = 262 s (26 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -498,6 +500,17 @@ page asks: `GET /api/live_turn`.
   rule it replaced (`display:inline-block` + `overflow-x` on the table itself) could never
   scroll: shrink-to-fit caps that box at the bubble's width, so the columns just wrapped.
 
+- **A markdown code block scrolls sideways, it never wraps** (`wrapPres()`): `pre-wrap` destroys the
+  shape it draws — measured, 5 lines of code gave a box **241 px** tall with the tail unreachable and
+  `scrollWidth == clientWidth` (nothing to scroll); with `pre`, **112 px** and 1746 px of room. The
+  wrapper `.prebox` holds the `<pre>` plus the two sibling `.tfade` bands, and `markMoreX()` is the
+  sideways twin of `markMore()` (same `> 0.5px` gates, `--fader`/`--fadel` ramped against the band's
+  **own width** — `fadeRampX()` reads it, so CSS and JS cannot drift). The wrapper makes the `<pre>` a
+  **grandchild** of the markdown box, so every marking door asks for `.prebox > pre`, never `.md > pre`.
+  Tool boxes (`.targs`/`.tres`/`.tdiff`) stay `pre-wrap` **on purpose** — that text is already windowed
+  («⋯ N linhas anteriores omitidas»), capped in height, owns a tail-pin, and a diff's lines carry
+  backgrounds that go wrong sideways; `tables` asserts both declarations so nobody «unifies» them.
+- **Tool cards: what is typed, what is shown** follows.
 ### Tool cards: what is typed, what is shown
 
 - **A shell tool's args are a command, not JSON; a `write`'s args are a document, not
@@ -558,7 +571,8 @@ page asks: `GET /api/live_turn`.
   Android). The bottom rule must be `.tbox.more .tfade:not(.up)` (the top overlay also
   carries `.tfade`, so a plain selector can never switch off). `.tbox:has(.tdiff) .tfade
   { display: none }` — the diff's lines carry their own backgrounds. The jump list uses the
-  same machinery (`.navscroll` is accepted by `markMore()`'s wrapper lookup), so a change
+  same machinery (`.navscroll` is accepted by `markMore()`'s wrapper lookup, `.prebox` by its
+  sideways twin `markMoreX()`/`fadeRampX()`), so a change
   to the ramp moves both: keep them together.
 
 ### Scroll, pins, sticky headers
@@ -1102,6 +1116,18 @@ any raw key, or any word of pi's that moved.
   read `1`, and `rampOk` went red naming nothing. The step now re-asserts the scroll until
   the distance it asked for is the distance it holds, and prints it («distance actually
   held: 14px»). Same rule as the sidebar groups' `setGroupTo`: establish what you measure.
+- **A fixture created in the middle of a position-sensitive probe invalidates the first
+  probe's own touch point.** Measured 2026-11-26: adding the code-block fixture between the
+  table fixture's measurement and its drags pushed the table off the point, the point began
+  hitting the new `CODE` element, and a *harness* ordering bug read as an app regression for
+  ten minutes (the app was innocent — `git stash` proved HEAD did the same). Add fixtures
+  *before* the probes that touch them, or after all of them.
+- **Assert the pair, not the instant.** A mid-flight sample taken from Node (`state()` between
+  two `Input.dispatchTouchEvent` calls) lands one step behind the finger: a heavier page makes
+  it land one `touchmove` earlier, and a guard written as an instant range (`scrim opacity < 0.5`)
+  flips for a reason that has nothing to do with the app (`drawer` after `tables`, red at HEAD —
+  found 2026-11-26). When one quantity drives two readings, assert that they agree
+  (`opacity == (w + translateX) / w`): it is a stronger rule and it is phase-independent.
 - **A verdict of many conjunctions must print its flags** and the raw object each was
   computed from: that print is what turned «the scenario is red» into a reading in one
   look, and it prints on green runs too so red has something to be compared against.

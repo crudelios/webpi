@@ -4235,3 +4235,103 @@ tolerância 81. Verde sozinho (38 s) e verde **duas vezes** com `side` logo ante
 área não está no *diff*, por isso ficou como está; a referência pendente «known soft spots»
 no `AGENTS.md` (apontava para uma secção que deixou de existir) passou a listar os três
 cenários dependentes de carga. Não se alarga a tolerância por causa de uma corrida carregada.
+
+---
+
+## 2026-11-26 — o bloco de código embrulhava-se a si próprio (e a faixa que avisa que a linha continua)
+
+Pergunta do utilizador (com fotografia do telemóvel): *«que achas de um scroll para o `pre`,
+em mobile tal como as tabelas? E ter cuidado para não deslizar o sidebar»* — a fotografia era
+um esquema meu, desenhado em texto dentro de uma cerca, e o telefone tinha-o transformado em
+dez linhas ilegíveis.
+
+**A medição antes da mudança** (probe temporário dentro do `tables`, apagado depois; as
+números ficam aqui porque a regra exige que uma medição se possa voltar a fazer): janela de
+390 px, caixa de conteúdo do `pre` com 311 px, bloco de 3 linhas de código:
+
+    HOJE (pre-wrap): scrollWidth == clientWidth == 311 → zero quarto; 3 linhas = 167px de caixa
+    com `pre`      : scrollWidth 1353, clientWidth 311 → 1042px de quarto; a caixa volta a 75px
+    página sideways: 0 nos dois casos
+    scrollerWants (com quarto): no tope esquerdo → direita false (o drawer abre, e é o correcto)
+                               ← esquerda true; a meio, ambos true
+
+Ou seja: o scroller **já lá estava** (`.md pre` tem `overflow-x: auto` desde sempre); o que o
+impedia era o `white-space: pre-wrap` de `.msg pre`, herdado porque `.md pre` nunca declarou
+`white-space`. E o «ter cuidado com o sidebar» já estava tratado — a regra do `scrollerWants()`
+não é «a tabela», é «a caixa sob o dedo que tem quarto na direção do puxão».
+
+**A ideia que ficou fechada, e porquê.** Foi o próprio utilizador que a levantou: «não dá para
+criar dois `pre` distintos, um com wrap e outro com scroll?» O mecanismo é trivial (`marked`
+põe o info string da cerca numa classe `language-…` — verificado no ficheiro vendored: a string
+`language-` só aparece uma vez, no `Renderer` default), o problema é a **política**: passaria a
+depender de quem escreve se lembrar da convenção. Sessão nova → não sabe; modelo diferente (na
+fotografia era `qwen3.8-flash`) → não sabe; texto colado pelo utilizador → não sabe. E falha em
+silêncio: duas cercas iguais com comportamentos diferentes é pior do que uma regra má mas
+constante. O eixo fiável é **quem produziu** o bloco (prosa do pi vs output das tools), e essa
+distinção já existe no CSS — vem do *evento*, não da cooperação do modelo. Se um dia fizer falta
+um segundo comportamento, o discrimador aceito é **lido por nós no conteúdo** (caixa de desenho
+`U+2500`–`U+259F`, prefixos de diff): não precisa que ninguém coopere e falha de forma legível
+(faz o que faz hoje). Um diff do pi, porém, não tem caractere de caixa — é a razão pela qual o
+critério não começou como regra.
+
+**O desenho.** Uma declaração no CSS + a mesma anatomia das caixas das tools: `wrapPres()` põe o
+`<pre>` dentro de `.prebox` com duas faixas irmãs (`.tfade`, `.tfade.l`), `markMoreX()` é o gémeo
+de lado de `markMore()` (portas a `> 0.5px`, `--fader`/`--fadel` com a rampa lida da **largura da
+própria faixa** por `fadeRampX()` — CSS e JS não podem derivar), `outPinX()` só liga o `scroll`
+do bloco ao aviso (não há «cauda» para seguir, logo não há `__stick`), e `fadeBand(which)` cria as
+faixas com `aria-hidden`. Cinco portas marcam: o microtask dentro de `wrapPres` (depois de o
+*caller* anexar a bolha), a mesma porta do `MutationObserver` que já marca as caixas das tools
+(medir desanexado dá `scrollWidth == clientWidth == 0`), a porta do `toggle` (corpos *lazy*), e um
+`ResizeObserver` sobre o `#chat` que só re-decide quando a **largura** muda (colapsar o sidebar
+não é um `resize` da janela; a altura muda a cada linha em *streaming* e não interessa aqui).
+
+**O pormenor que custa caro:** o wrapper faz do `<pre>` um **neto** da caixa de markdown. Todas as
+portas de marcação têm de pedir `.prebox > pre`; com `.md > pre` a sonda devolvia `{}` e parecia
+que a app não fazia nada.
+
+**Medido, na app já mudada** (janela 390 px, bloco de 5 linhas — 3 de diagrama + uma de 90+120
+chars):
+
+    paint    : sw 2057 / cw 311 (quarto 1746), caixa 112px, padding+borda 20px → conteúdo 92px
+               para 5 linhas de lh 17.4 (limite 97); banda direita lida a 337px = tope da caixa,
+               altura 112 = altura da caixa, opacidade 1; banda esquerda display:none, --fadel 0
+    arrastado: scrollLeft 1746 = quarto; --fader 0 e a banda direita desaparece;
+               --fadel 1 e a banda esquerda aparece (24..51px, opacidade 1)
+    wrappers depois de dois re-renders: 1/1 (não se empilham)
+    página sideways: 0
+
+**As quatro mutações, cada uma com a sua leitura nomeada:**
+
+    1  `.md pre` devolvido a `pre-wrap`
+       → «ws=pre-wrap, sw=311 cw=311 room=0, caixa 241px, conteúdo 221px para 5 linhas (limite 97),
+          banda a 0px com o tope da caixa a 337px» — é exactamente a fotografia do telefone
+    3  `outPinX(p)` fora
+       → «arrastado ate ao fim: --fader 1.000, banda block» — o aviso gritaria «continua» para sempre
+    2  corpo de `markMoreX()` no-op
+       → «mr=false, --fader/--fadel em branco, banda display:none» com quarto 1746: bloco rola mas
+          a cauda é silenciosa
+    4  `scrollerWants()` a devolver sempre false
+       → «com quarto: drawer ABRIU?!, scrim visivel?!» (e o da tabela também) — a queixa original,
+         reproduzida
+    Repostas por texto exacto; `cmp` com o snapshot pré-mutação nas três vezes («reposta
+    byte-clean»).
+
+**Duas lições de *harness* que saíram daqui, e uma vermelho velho que se apagou.**
+
+1. *Uma fixture criada no meio de uma sonda de posição invalida o ponto da sonda anterior.* A
+   minha fixture de código tinha ficado **entre** a medição da tabela e os arrastamentos da
+   tabela; a tabela subiu, o ponto passou a bater no novo elemento `CODE`, e a tabela passou a
+   ler «não rolou» — dez minutos a procurar uma regressão da app que não existia (`git stash`:
+   HEAD faz o mesmo). As fixtures entram **antes** das sondas que as tocam, ou depois de todas.
+2. *Afirmar o par, não o instantâneo.* O vermelho da tabela vinha de `scrimClose`, que pedia
+   `opacidade do scrim ∈ (0.2, 0.5)`; com `tables` antes de `drawer` a amostra (tirada do *Node*,
+   entre dois `touchmove`) apanhava o **penúltimo** passo: painel a `-166px` de `-332px` → o scrim
+   lê 0.5 exactamente. Não era a app, era a fase. Agora afirma-se o par — `opacidade ==
+   (w + translateX) / w ± 0.03`, `pushPx <= -0.2w` — que é **mais forte** e independente da fase:
+   «scrim ESPERADO 0.500 e lido 0.5». Verde em `drawer` sozinho e em `drawer+tables`, duas vezes
+   cada. Não se alargou nenhuma banda de tolerância; trocou-se o que se media.
+
+**Custas re-medidas no mesmo dia:** `tables` **7 s** (a metade nova não custou tempo: os *waits*
+sobrepõem-se), `drawer` **16 → 17 s**, `core` **93 s** (sem mudança), `all` **260 → 262 s** (26
+cenários: 24 OK e os dois vermelhos já conhecidos de corridas carregadas — `groups` com o pico
+83 contra a tolerância 81, e `push`; nenhuma das duas áreas está neste diff).
