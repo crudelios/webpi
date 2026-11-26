@@ -602,6 +602,27 @@
     background: linear-gradient(to bottom, var(--panel2) 30%, rgba(30, 34, 43, 0)); }
   .msg.tool .tbox.moretop .tfade.up { display: block; }
   .msg.tool .tbox:has(.tdiff) .tfade { display: none; }
+  /* the same cue, turned sideways: a band pinned to the box's right edge while
+     there is text off to the right, and its twin on the left once the reader has
+     dragged. Same anatomy as the two rules above on purpose — a SIBLING overlay,
+     never inside the scroller — and the ramp comes from markMoreX() writing
+     --fader/--fadel, read against the band's OWN width so CSS and JS cannot drift.
+     Gates are the same > 0.5px, and the two banned designs (a sticky ::after inside
+     the scroller, a mask-image on the box or the wrapper) stay banned here too: both
+     make Chromium lose the clip and the lines get painted outside as a ghost line.
+     `#0c0e12` is the block's own background, written twice on purpose: a gradient
+     that ends in a different colour than the box reads as a grey smear. */
+  .md .prebox > .tfade { display: none; position: absolute; top: 0; bottom: 0; right: 0;
+    width: 1.8em; pointer-events: none; border-radius: 0 8px 8px 0;
+    opacity: var(--fader, 1);
+    background: linear-gradient(to right, rgba(12, 14, 18, 0), #0c0e12 30%); }
+  .md .prebox > .tfade.l { right: auto; left: 0; border-radius: 8px 0 0 8px;
+    opacity: var(--fadel, 1);
+    background: linear-gradient(to left, rgba(12, 14, 18, 0), #0c0e12 30%); }
+  /* :not(.l) for the same reason as :not(.up) above: the left band carries .tfade
+     too, so a plain selector could never switch the right one off */
+  .md .prebox.moreright > .tfade:not(.l) { display: block; }
+  .md .prebox.moreleft > .tfade.l { display: block; }
 
   /* the frontier of a compacted conversation: the older turns are one click
      away (button) and each past compaction explains why the cut happened */
@@ -639,7 +660,22 @@
   .md ul,.md ol { margin: .3em 0 .7em; padding-left: 1.4em; }
   .md li { margin: .15em 0; }
   .md code { background: #0c0e12; border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font: 13px/1.4 ui-monospace, monospace; }
-  .md pre { background: #0c0e12; border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; overflow-x: auto; margin: .4em 0 .7em; }
+  /* A code block keeps the SHAPE of what it draws. It used to inherit `pre-wrap`
+     from `.msg pre`, which turned a diagram, an aligned column or a table drawn in
+     text into ten visual lines and destroyed the thing it exists to show (measured
+     on a phone at 390px, one block of 3 code lines: box 167px tall,
+     scrollWidth == clientWidth == 311 — nothing left to scroll). It scrolls sideways
+     instead; the «the line continues past here» cue is the sibling overlay below
+     (`.prebox`), and the wrapper is invented by wrapPres() in app.js.
+     Tool output boxes (`.targs`/`.tres`/`.tdiff`) deliberately STAY `pre-wrap`: that
+     text is already windowed («⋯ N linhas anteriores omitidas»), capped in height,
+     has its own tail-pin, and a diff's lines carry backgrounds that would go wrong
+     sideways. Do not «unify» the two. */
+  .md pre { background: #0c0e12; border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; overflow-x: auto; white-space: pre; }
+  /* the margin lives on the WRAPPER now, so the two bands hug the box instead of
+     reaching past it into the bubble */
+  .md .prebox { position: relative; margin: .4em 0 .7em; }
+  .md .prebox > pre { margin: 0; }
   .md pre code { background: none; border: none; padding: 0; }
   .md blockquote { border-left: 3px solid var(--border); margin: .4em 0; padding: .1em .8em; color: var(--muted); }
   .md table { border-collapse: collapse; margin: 0; font-size: 13px; }

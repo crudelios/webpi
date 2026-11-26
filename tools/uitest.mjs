@@ -2724,7 +2724,85 @@ if (want("tables")) {
   console.log(`  wide  : ${JSON.stringify(bb)}`);
   console.log(`  narrow: ${JSON.stringify(ss)}`);
   console.log(`  scrollable room ${room}px, reached ${bb.scrolled}px; wrappers after a re-render ${tbs && tbs.reW}/${tbs && tbs.reW2} (want 1/1); page sideways ${JSON.stringify(tbs && tbs.page)} (want 0,0)`);
-  console.log(`  ${ok ? "OK — the wrapper is the scroller, the table keeps its natural width" : "PROBLEM — squeezed, unscrollable, or the page grew sideways"}`);
+  // ---- the code block: the other markdown block that must NOT be wrapped (2026-11-26) ----
+  // What is asserted is the pair the eye cares about: the block SCROLLS (there is room,
+  // and the box is one line per line of code) and the reader is TOLD about the tail (the
+  // sibling band, with the ramp markMoreX writes). The wrap detector is the box's CONTENT
+  // height against the number of code lines — padding and border are READ, never guessed,
+  // so a padding change cannot silently make the guard true or false.
+  const cb = await ev(`(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const NL = String.fromCharCode(10), BT = String.fromCharCode(96);
+    const long = 'x'.repeat(90) + ' = ' + 'y'.repeat(120) + ';  // a cauda desta linha so existe para o lado';
+    const art = ['+------------------+', '| FAVORITAS      |', '|   webpi   * |'];
+    const src = art.join(NL) + NL + long + NL + 'foo();';
+    const mdText = BT.repeat(3) + NL + src + NL + BT.repeat(3);
+    const e = addMsgMd('assistant', '', mdText, null);
+    e.classList.add('cbprobe');
+    await wait(400);
+    const pre = e.querySelector('.prebox > pre');   // the wrapper made it a GRANDCHILD
+    const box = e.querySelector('.prebox');
+    if (!pre || !box) return { found: false, pres: e.querySelectorAll('.md pre').length,
+                               boxes: e.querySelectorAll('.prebox').length };
+    const cs = getComputedStyle(pre);
+    const lines = src.split(NL).length;
+    const lh = parseFloat(cs.lineHeight) || 17;
+    const bandR = box.querySelector('.tfade:not(.l)'), bandL = box.querySelector('.tfade.l');
+    const RR = (el) => { const b = el.getBoundingClientRect();
+      return { l: Math.round(b.left), r: Math.round(b.right), h: Math.round(b.height),
+               op: getComputedStyle(el).opacity, disp: getComputedStyle(el).display }; };
+    const pr = pre.getBoundingClientRect();
+    const at = { ws: cs.whiteSpace, sw: Math.round(pre.scrollWidth), cw: Math.round(pre.clientWidth),
+                 room: Math.round(pre.scrollWidth - pre.clientWidth), h: Math.round(pr.height),
+                 lh: Math.round(lh * 10) / 10, lines, sl: Math.round(pre.scrollLeft),
+                 padV: Math.round(parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
+                       + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth)),
+                 mr: box.classList.contains('moreright'), ml: box.classList.contains('moreleft'),
+                 fr: box.style.getPropertyValue('--fader'), fl: box.style.getPropertyValue('--fadel'),
+                 bandR: RR(bandR), bandL: RR(bandL), boxR: Math.round(box.getBoundingClientRect().right),
+                 boxH: Math.round(box.getBoundingClientRect().height),
+                 chatX: Math.round(chat.scrollWidth - chat.clientWidth),
+                 docX: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
+    pre.scrollLeft = 9999;
+    await wait(200);                       // the scroll event, and the cue riding it
+    const end = { sl: Math.round(pre.scrollLeft), room: Math.round(pre.scrollWidth - pre.clientWidth),
+                  mr: box.classList.contains('moreright'), ml: box.classList.contains('moreleft'),
+                  fr: box.style.getPropertyValue('--fader'), fl: box.style.getPropertyValue('--fadel'),
+                  bandR: RR(bandR), bandL: RR(bandL) };
+    renderMd(e.querySelector('.md'), mdText);      // a live bubble re-renders on every delta:
+    const reW = e.querySelectorAll('.prebox').length;   // no second wrapper may stack
+    renderMd(e.querySelector('.md'), mdText);
+    const reW2 = e.querySelectorAll('.prebox').length;
+    window.__cb = [e];
+    return { found: true, at, end, reW, reW2 }; })()`, true);
+  const cssTxt = readFileSync(path.join(ROOT, "static", "app.css"), "utf8");
+  const mdRule = (/\.md pre \{([^}]*)\}/.exec(cssTxt) || [, ''])[1];
+  const toolRule = (/\.msg\.tool \.targs, \.msg\.tool \.tres, \.msg\.tool \.tdiff \{([^}]*)\}/.exec(cssTxt) || [, ''])[1];
+  const at = (cb || {}).at || {}, end = (cb || {}).end || {};
+  // the wrap detector, in the only unit that cannot lie: CONTENT height vs code lines
+  const content = (at.h || 0) - (at.padV || 0);
+  const fitLimit = (at.lines + 0.6) * (at.lh || 17);
+  const fits = content > 0 && content <= fitLimit;
+  const cbOk = !!(cb && cb.found) && at.ws === 'pre' && at.room > 200
+    && fits
+    && at.mr && parseFloat(at.bandR.op) > 0.9 && at.bandR.disp === 'block'
+    && !at.ml && parseFloat(at.fl || '0') < 0.02 && at.bandL.disp === 'none'
+    && Math.abs(at.bandR.r - at.boxR) <= 1 && Math.abs(at.bandR.h - at.boxH) <= 1
+    && end.sl >= end.room - 1
+    && !end.mr && parseFloat(end.fr || '1') < 0.02 && end.bandR.disp === 'none'
+    && end.ml && parseFloat(end.bandL.op) > 0.9 && end.bandL.disp === 'block'
+    && (cb.reW === 1 && cb.reW2 === 1)
+    && at.chatX <= 0 && at.docX <= 0
+    && /white-space: pre;/.test(mdRule) && /white-space: pre-wrap/.test(toolRule);
+  console.log("  o bloco de codigo (3 linhas de diagrama + 1 linha comprida):");
+  console.log(`    paint: ${JSON.stringify(at)}`);
+  console.log(`    arrastado ate ao fim: ${JSON.stringify(end)}`);
+  console.log(`    wrappers depois de re-render ${cb && cb.reW}/${cb && cb.reW2} (want 1/1) · .md pre declara ${JSON.stringify((/white-space:[^;]*/.exec(mdRule) || [''])[0])} · as caixas das tools ficam ${JSON.stringify((/white-space:[^;]*/.exec(toolRule) || [''])[0])} (want pre-wrap: texto janelado, teto vertical, pino proprio)`);
+  console.log(`    altura: caixa ${at.h}px, menos ${at.padV}px de padding+borda = conteudo ${content}px para ${at.lines} linhas de lh ${at.lh} (want <= ${Math.round(fitLimit)}: uma linha embrulhada dava ~2x); banda do aviso a ${at.bandR && at.bandR.r}px com o tope da caixa a ${at.boxR}px, altura ${at.bandR && at.bandR.h} vs ${at.boxH}`);
+  await shot("codeblock", '.msg.cbprobe');
+  await ev(`(() => { (window.__cb || []).forEach(e => e.remove()); window.__cb = []; return 1; })()`);
+  console.log(`  ${ok && cbOk ? "OK — the wrapper is the scroller, the table keeps its natural width, and a code block scrolls sideways with a band that says so" : "PROBLEM — squeezed, unscrollable, the page grew sideways, or the cut-off cue is not riding the scroll"}`);
+
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   await sleep(200);
 }
@@ -6325,13 +6403,22 @@ if (want("drawer")) {
   const midClose = await drag({ x: 315, y: hy }, { x: 315 - Math.round(w * 0.6), y: hy }, 6);
   const followClose = midClose.sbT === midClose.cmT && midClose.sbTr === 'none'
     && txNum(midClose.sbT) !== null && midClose.ghost === false;
-  // mirrored: pushing the panel closed fades the scrim ALONG with it (~0.4
-  // left after a 60% push), and the scrim is not switched off under the
-  // slide — it is still shown while the snap runs (mid-probe proves the ride,
-  // afterClose proves it is off and clean once the snap landed)
+  // mirrored: pushing the panel closed fades the scrim ALONG with it, and the scrim is
+  // not switched off under the slide — it is still shown while the snap runs (mid-probe
+  // proves the ride, afterClose proves it is off and clean once the snap landed).
+  // WHAT IS ASSERTED IS THE PAIR, NOT AN INSTANT. The old guard read «~0.4 left after a
+  // 60% push» as a range, but this sample is taken from NODE between two touchmoves, so
+  // which step it lands on is a race: a heavier page (another scenario's live bubbles
+  // still in the app) lands one step behind and reads 0.5 — measured, `drawer` after
+  // `tables`, red at HEAD and unrelated to any gesture change. One quantity carries this
+  // gesture (openPx), so the honest guard is that the two readings of it agree:
+  // opacity == (w + translateX) / w, whatever the phase.
   const opClose = opNum(midClose.scOp);
+  const pushPx = txNum(midClose.sbT);
+  const wantOp = pushPx === null ? null : (w + pushPx) / w;
   const scrimClose = midClose.scrim === true && midClose.scTr === 'none'
-    && opClose !== null && opClose > 0.2 && opClose < 0.5;
+    && opClose !== null && wantOp !== null && pushPx <= -w * 0.2
+    && Math.abs(opClose - wantOp) <= 0.03;
   await sleep(350);
   const afterClose = await state();
   const closeOk = followClose && scrimClose && afterClose.open === false
@@ -6407,12 +6494,58 @@ if (want("drawer")) {
   await ev(`(() => { (window.__sc || []).forEach(e => e.remove()); window.__sc = []; return 1; })()`);
   await reset();
 
+  // (d'2) the SAME contrast for a code block (2026-11-26): the rule is «the box under the
+  //     finger that has somewhere to go», not «a table», and a code block is what a reader
+  //     actually drags. Same finger path, scrollLeft the only difference. It lives HERE,
+  //     after the table probe has fully finished, on purpose: a fixture created in the
+  //     middle of a position-sensitive probe pushes the first probe's own touch point off
+  //     its box (measured: the table's point ended up hitting the new CODE element, and the
+  //     table read as an app regression for ten minutes).
+  const cbf = await ev(`(() => { const BT = String.fromCharCode(96);
+    const src = 'function alinhamento(head, aside) { return aside.scrollLeft += head.getBoundingClientRect().top - aside.getBoundingClientRect().top; } // a cauda so existe para o lado';
+    const el = addMsgMd('assistant', '', BT.repeat(3) + String.fromCharCode(10) + src + String.fromCharCode(10) + BT.repeat(3), null);
+    el.classList.add('cbprobe2');
+    chat.scrollTop = chat.scrollHeight;
+    const b = el.querySelector('.prebox > pre');
+    b.scrollLeft = b.scrollWidth - b.clientWidth;
+    const r = b.getBoundingClientRect();
+    const cx = Math.round(r.x + r.width / 2), cy = Math.round(r.y + r.height / 2);
+    const hit = document.elementFromPoint(cx, cy);
+    window.__cbx = [el]; window.__cbp = { x: cx, y: cy };
+    return { room: Math.round(b.scrollWidth - b.clientWidth), sl0: Math.round(b.scrollLeft),
+             hit: hit ? (hit.tagName + '.' + hit.className) : null, inChat: !!hit && chat.contains(hit) }; })()`);
+  // a position probe must ASSERT its own position — the lesson that made this half exist
+  const cbFixOk = !!cbf && cbf.room > 200 && cbf.inChat === true && cbf.sl0 === cbf.room;
+  const cbPt = await ev(`window.__cbp`);
+  const midC = await drag({ x: cbPt.x - 80, y: cbPt.y }, { x: cbPt.x + 80, y: cbPt.y }, 5);
+  await sleep(320);
+  const cBox = await ev(`(() => { const b = document.querySelector('.cbprobe2 .prebox > pre');
+    const w = b.closest('.prebox');
+    return { sl: Math.round(b.scrollLeft), open: $('sidebar').classList.contains('open'),
+             sc: $('scrim').classList.contains('show'),
+             fr: w.style.getPropertyValue('--fader'), fl: w.style.getPropertyValue('--fadel'),
+             band: getComputedStyle(w.querySelector('.tfade:not(.l)')).display }; })()`);
+  const cbBoxOk = cbFixOk && !cBox.open && !cBox.sc && midC.sbT === '' && cbf.sl0 - cBox.sl > 40;
+  await ev(`(() => { document.querySelector('.cbprobe2 .prebox > pre').scrollLeft = 0; return 1; })()`);
+  const midCE = await drag({ x: cbPt.x - 80, y: cbPt.y }, { x: cbPt.x + 80, y: cbPt.y }, 5);
+  await sleep(380);
+  const cEnd = await ev(`(() => { const b = document.querySelector('.cbprobe2 .prebox > pre');
+    return { sl: Math.round(b.scrollLeft), open: $('sidebar').classList.contains('open'),
+             sc: $('scrim').classList.contains('show') }; })()`);
+  const cbEndOk = cEnd.open === true && cEnd.sc === true && midCE.sbT !== '' && cEnd.sl === 0;
+  console.log(`  drag num codigo: fixture ${JSON.stringify(cbf)} (ponto ${JSON.stringify(cbPt)}, hit ${cbf && cbf.hit}, dentro de #chat ${cbf && cbf.inChat})`);
+  console.log(`                   com quarto: drawer ${cBox.open ? 'ABRIU?!' : 'fica fechado'}, scrim ${cBox.sc ? 'visivel?!' : 'off'}, painel a meio ${JSON.stringify(midC.sbT)} (want fechado/off/"") — a caixa leu ${cBox.sl}px (want ≥40px menos que os ${cbf.sl0} do fim), banda ${cBox.band} --fader ${cBox.fr} --fadel ${cBox.fl}`);
+  console.log(`                   na beira (0): drawer ${cEnd.open ? 'abre (bom)' : 'CONTINUA FECHADO?!'}, scrim ${cEnd.sc}, painel a meio ${txNum(midCE.sbT)}px`);
+  console.log(`    FLAGS codigo: ${Object.entries({ cbFixOk, cbBoxOk, cbEndOk, cBox, cEnd, midC: midC.sbT, midCE: midCE.sbT }).map(([k, v]) => k + '=' + (typeof v === 'object' ? JSON.stringify(v) : v)).join(' ')}`);
+  await ev(`(() => { (window.__cbx || []).forEach(e => e.remove()); window.__cbx = []; window.__cbp = null; return 1; })()`);
+  await reset();
+
   // (d) after the closing snap everything is clean again (no ghost, no inline
   //     transform/transition on the panel or the ✕)
   await sleep(400);
   const fin = await state();
   const cleanOk = fin.open === false && clean(fin);
-  console.log(`  close by swipe: nudge ${nudgeOk ? 'kept open' : 'CHANGED?!'} | 60% ✕ follows ${followClose ? 'ok' : 'BAD'}, scrim op ${opClose} → ${afterClose.open ? 'STILL OPEN' : 'closed'}, scrim off=${afterClose.scrim === false}, clean ${clean(afterClose)}`);
+  console.log(`  close by swipe: nudge ${nudgeOk ? 'kept open' : 'CHANGED?!'} | 60% ✕ follows ${followClose ? 'ok' : 'BAD'}, painel a meio ${pushPx}px de -${w}px → scrim ESPERADO ${wantOp && wantOp.toFixed(3)} e lido ${opClose} (want |dif| <= 0.03; a amostra do meio é uma CORRIDA entre dois touchmoves, por isso o par bate, o instantâneo não) → ${afterClose.open ? 'STILL OPEN' : 'closed'}, scrim off=${afterClose.scrim === false}, clean ${clean(afterClose)}`);
   console.log(`  20% snap-back : stays ${afterSupTap.open ? 'open (good)' : 'CLOSED?!'} — then tap at +150ms: scrim clicks ${afterSupTap.sh}, closeSidebar calls ${afterSupTap.cs} (want ${csAfterSwipe})`);
   console.log(`  control tap   : after the 400ms gate → closeSidebar calls ${csAfterCtl} (want ${afterSupTap.cs + 1}), final state clean=${cleanOk}`);
   const errs = await ev("window.__errs || []");
@@ -6420,7 +6553,8 @@ if (want("drawer")) {
   await cdp("Emulation.clearDeviceMetricsOverride");
   await reset();
   await sleep(200);
-  console.log(`  ${shortOk && diagOk && backOk && openOk && nudgeOk && closeOk && supOk && ctlOk && boxOk && endOk && cleanOk && errs.length === 0 ? "OK — both swipes track the finger, snap at 30%, the ✕ rides as a ghost, nothing inline survives, the tap after a drag is suppressed, and a table keeps its own sideways drag" : "PROBLEM — see the flags above"}`);
+  console.log("  drawer flags : " + Object.entries({ cbFixOk, cbBoxOk, cbEndOk, shortOk, diagOk, backOk, openOk, nudgeOk, closeOk, supOk, ctlOk, boxOk, endOk, cleanOk, errs: errs.length }).map(([k, v]) => k + '=' + v).join(' '));
+  console.log(`  ${cbBoxOk && cbEndOk && cbFixOk && shortOk && diagOk && backOk && openOk && nudgeOk && closeOk && supOk && ctlOk && boxOk && endOk && cleanOk && errs.length === 0 ? "OK — both swipes track the finger, snap at 30%, the ✕ rides as a ghost, nothing inline survives, the tap after a drag is suppressed, a table AND a code block keep their own sideways drag" : "PROBLEM — see the flags above"}`);
 }
 
 if (want("windows")) {
@@ -6810,7 +6944,7 @@ ws.close(); chrome.kill(); server.kill(); await sleep(600);   // let chromium cl
 {
   const ran = ALL_SCENARIOS.filter((n) => want(n));
   console.log(`\nharness ran ${ran.length} scenario(s) [${ran.join(" ")}] in ${((Date.now() - T0) / 1000).toFixed(0)}s`
-    + `\n  tiers: core ~93s · one area 6–38s · all ~260s (measured 2026-11-26) — pick the cheapest the diff fits (AGENTS.md).`);
+    + `\n  tiers: core ~93s · one area 6–38s · all ~262s (measured 2026-11-26) — pick the cheapest the diff fits (AGENTS.md).`);
 }
 console.log(KEEP ? "  sandbox kept for eyeballing: " + box : "  sandbox removed (pass --keep to keep it)");
 if (!KEEP) { try { rmSync(box, { recursive: true, force: true }); } catch (e) { console.log("  (sandbox left behind:", e.code + ")"); } }

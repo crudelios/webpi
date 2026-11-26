@@ -777,6 +777,7 @@ function renderMd(el, text) {
   if (window.marked && window.DOMPurify) {
     el.innerHTML = DOMPurify.sanitize(marked.parse(text));
     wrapTables(el);
+    wrapPres(el);
   } else {
     el.textContent = text;
   }
@@ -796,6 +797,46 @@ function wrapTables(el) {
     el.insertBefore(w, t);
     w.appendChild(t);
   }
+}
+
+// A code block is the other markdown block that cannot be wrapped into the bubble's
+// width — but for the opposite reason of a table: what it draws MEANS something by
+// sitting at a column: box-drawing diagrams, aligned columns, a diff. `pre-wrap` made a
+// 3-line sketch into ~10 visual lines and destroyed it (the `tables` scenario measures it:
+// 5 lines of code in a 390px window came out 241px tall with scrollWidth == clientWidth ==
+// 311 — nothing to scroll, and 112px once it scrolls).
+// So the <pre> scrolls sideways, and the «the line continues past here» cue is a SIBLING
+// overlay exactly like the tool boxes': a sticky pseudo inside the scroller and a
+// mask-image are both banned there, for the ghost-line bug on Android, and the ban applies
+// here too. Wrapper invented after the sanitize (DOMPurify is never asked to keep a node
+// we invented), and the wrapper is NOT rebuilt on a re-render: renderMd replaces
+// innerHTML, so each paint brings fresh <pre> nodes and one wrapper each — the `tables`
+// scenario is what proves they do not stack. Note that the wrapper makes the <pre> a
+// GRANDCHILD of the markdown box, so every door that marks one asks for `.prebox > pre`,
+// never `.md > pre`.
+function wrapPres(el) {
+  for (const p of el.querySelectorAll('pre')) {
+    const w = document.createElement('div');
+    w.className = 'prebox';
+    el.insertBefore(w, p);
+    w.appendChild(fadeBand('l'));       // what is already off to the LEFT
+    w.appendChild(p);
+    w.appendChild(fadeBand('r'));       // what is still to the RIGHT
+    outPinX(p);
+    // Not measurable here: like the tool boxes (see the MutationObserver that marks
+    // freshly added bubbles), a box measured before it is in the document reports
+    // scrollWidth == clientWidth == 0. The microtask runs after the caller has appended
+    // the bubble, and only marks a box that made it into the page.
+    queueMicrotask(() => { if (p.isConnected) markMoreX(p); });
+  }
+}
+// `fadeBand`, not `fade`: in a file this size a bare verb is a name somebody else
+// will want tomorrow, and a silent collision here would be a rendering bug far away.
+function fadeBand(which) {
+  const i = document.createElement('i');
+  i.className = 'tfade' + (which === 'l' ? ' l' : '');
+  i.setAttribute('aria-hidden', 'true');          // the cue is chrome, never content
+  return i;
 }
 
 // ---------------------------------------------------------------- directory browser
@@ -1720,6 +1761,7 @@ new MutationObserver(ms => {                 // register freshly added bubbles,
       // scrollHeight/clientHeight are both 0 — so the «lines below» fade was never
       // set at creation (a clipped command with no hint). Now that it has layout:
       n.querySelectorAll('.targs, .tres, .tdiff').forEach(markMore);
+      n.querySelectorAll('.prebox > pre').forEach(markMoreX);   // same reason, sideways
     }
     // ResizeObserver and IntersectionObserver hold STRONG references to their
     // targets: without unobserve, every bubble detached by a session swap
@@ -1739,7 +1781,8 @@ new MutationObserver(ms => {                 // register freshly added bubbles,
 chat.addEventListener('toggle', (e) => {
   const det = e.target;
   if (!det || det.tagName !== 'DETAILS') return;
-  const go = () => det.querySelectorAll('.targs, .tres, .tdiff').forEach(markMore);
+  const go = () => { det.querySelectorAll('.targs, .tres, .tdiff').forEach(markMore);
+    det.querySelectorAll('.prebox > pre').forEach(markMoreX); };
   go(); setTimeout(go, 380);                 // ~SLIDE_MS, see slideBody
 }, true);
 window.addEventListener('resize', syncMsgExtents);
@@ -2961,6 +3004,17 @@ function fadeRamp(w) {
   }
   return w.__ramp;
 }
+// the sideways twin: the ramp is the band's OWN width (1.8em in app.css), so the
+// CSS and markMoreX() cannot drift from each other
+function fadeRampX(w) {
+  if (w.__rampXTok !== rampTok) {
+    const el = w.querySelector('.tfade');
+    const wd = el && parseFloat(getComputedStyle(el).width);
+    w.__rampX = wd > 4 ? wd : 22;
+    w.__rampXTok = rampTok;
+  }
+  return w.__rampX;
+}
 let rampTok = 1;
 window.addEventListener('resize', () => { rampTok++; });
 function markMore(box) {
@@ -2991,6 +3045,34 @@ function markMore(box) {
     setCaption(card, has);          // a caption with nothing under it is noise
   }
 }
+// The sideways twin of markMore(): the gates are the same 0.5px (a flung list stops at
+// an exact pixel), the classes live on the wrapper, and the ramp dissolves the band
+// instead of snapping it off. Nothing here follows a «tail»: a code block's sideways
+// scroll has no newest end, so there is no per-box pin like the output boxes' __stick.
+function markMoreX(box) {
+  const room = box.scrollWidth - box.clientWidth;
+  const gone = box.scrollLeft;
+  const over = room - gone > 0.5, behind = gone > 0.5;
+  box.classList.toggle('moreright', over);
+  box.classList.toggle('moreleft', behind);
+  const w = box.closest && box.closest('.prebox');
+  if (!w) return;
+  w.classList.toggle('moreright', over); w.classList.toggle('moreleft', behind);
+  const ramp = fadeRampX(w);
+  w.style.setProperty('--fader', Math.max(0, Math.min(1, (room - gone) / ramp)).toFixed(3));
+  w.style.setProperty('--fadel', Math.max(0, Math.min(1, gone / ramp)).toFixed(3));
+}
+// a block's cue depends on how much of the line fits, so it is decided again whenever
+// the CHAT changes width — the sidebar collapsing is not a window resize. Width only:
+// #chat resizes vertically with every streamed line, and that changes nothing here.
+let mdBoxW = 0;
+new ResizeObserver(() => {
+  const w = chat.clientWidth;
+  if (w === mdBoxW) return;
+  mdBoxW = w;
+  chat.querySelectorAll('.prebox > pre').forEach(markMoreX);
+}).observe(chat);
+
 // the caption above the first box, painted only while that box has content
 function setCaption(card, on) {
   function captionText(lbl) {
@@ -3010,6 +3092,13 @@ function setOut(box, text, follow) {
 // every box keeps its own pin: scrolling one upwards is the reader taking over
 // for that box only — the page's own pin is untouched (overscroll-behavior in
 // the CSS stops the two from chaining)
+// the sideways scroll of a code block is its own; the page has nothing sideways to pull,
+// so this only keeps the cue honest while the reader drags
+function outPinX(box) {
+  if (!box || box.__pinnedX) return;
+  box.__pinnedX = true;
+  box.addEventListener('scroll', () => markMoreX(box), { passive: true });
+}
 function outPin(box) {
   if (!box || box.__pinned) return;
   box.__pinned = true; box.__stick = true;
