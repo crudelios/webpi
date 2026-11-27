@@ -7367,6 +7367,26 @@ if (want("favs")) {
              lastNotice: sys.length ? sys[sys.length - 1].textContent.trim().slice(-String(T('srv_nonexistent')).length) : null,
              wantGone: T('srv_nonexistent') };
           })()`;
+  // «cada directório favorito fica na mesma linha da estrela» — a pergunta do utilizador,
+  // medida: o marcador, o caminho e o ✕ têm de partilhar a MESMA linha (o caminho cortado
+  // com elipse), e a linha não pode ter mais de uma altura de texto. O `.nm` herda
+  // `display: block` de `.entry .nm` (das linhas de sessão), que é exatamente o que faria
+  // o caminho CAIR para a linha de baixo — por isso esta bandeira existe.
+  const lineGeo = `(() => { const r = document.querySelector('#favList .entry.fav');
+    if (!r) return null;
+    const st = r.querySelector('.favstar'), nm = r.querySelector('.nm'), x = r.querySelector('.favx');
+    const R = (e) => { const b = e.getBoundingClientRect();
+      return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top),
+               b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
+    const a = R(st), b = R(nm), c = R(x);
+    return { rowDisplay: getComputedStyle(r).display, nmDisplay: getComputedStyle(nm).display,
+             rowH: Math.round(r.getBoundingClientRect().height), star: a, nm: b, x: c,
+             sameLine: b.t >= a.t - 6 && b.b <= a.b + 6 && a.r <= b.l,
+             starCY: Math.round((a.t + a.b) / 2), nmCY: Math.round((b.t + b.b) / 2),
+             xCY: Math.round((c.t + c.b) / 2), nmChars: nm.textContent.length,
+             nmCut: nm.scrollWidth > nm.clientWidth };
+  })()`;
+  const readGeo = () => ev(lineGeo, true);
   const read = () => ev(favState, true);
   const goTo = async (p) => {
     await ev(`(async () => { const f = document.getElementById('pathInput');
@@ -7427,6 +7447,22 @@ if (want("favs")) {
   await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 700, deviceScaleFactor: 1, mobile: true });
   await sleep(350);
   const sNarrow = await read();
+  // both geographies back to back, while the list still HAS a row: measuring the narrow
+  // tier later used to find no row at all (the ✕ steps before it had already emptied the
+  // list), and a `null` in a flag reads like an app bug instead of a probe out of order
+  const geoPhone = await readGeo();
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(350);
+  const geoNarrow = await readGeo();
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(350);
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(350);
+  // o outro nível: a regra não é de nível, por isso «uma linha nos dois níveis» precisa de
+  // uma medição na janela larga também (ali a barra lateral vem expandida de fábrica)
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  const geoWide = await readGeo();
   await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
   await sleep(350);
   // the reload: the server still knows it, the page knew nothing
@@ -7461,6 +7497,8 @@ if (want("favs")) {
   const s4 = await read();
   await ev(`revealDirPanel(); 1`); await sleep(250);
   const s4b = await read();
+  await shot("favs-drawer", '#sidebar');   // para o olho: a estrela da linha do caminho,
+                                           // e duas linhas de favorita com a actual realçada
   const tXB = await tapEl(`#favList .entry.fav[data-path=${JSON.stringify(B)}] .favx`);
   const s5 = await read();
   const bAlive = existsSync(B);
@@ -7503,6 +7541,9 @@ if (want("favs")) {
     && sNarrow.docX <= 0 && sNarrow.padRight === '46px' && s1.padRight === '46px';
   const langOk = sPt.favsHead === sPt.wantFavs && sPt.nowHead === sPt.wantNow
     && sPt.xLbl.every((l) => l === sPt.wantX) && sPt.paths[0] === A && sPt.lblIsOurs;
+  const oneLine = (g) => !!g && g.sameLine && Math.abs(g.starCY - g.nmCY) <= 3
+    && Math.abs(g.starCY - g.xCY) <= 4 && g.rowH <= 40 && g.nmChars > 3;
+  const sameLineOk = oneLine(geoPhone) && oneLine(geoNarrow) && oneLine(geoWide);
   const emptyOk = s8.rows === 0 && s8.headHidden && s8.listHidden && s8.count === ''
     && JSON.stringify(cfgEnd.favs) === '[]';
   console.log("as pastas do leitor (favoritas): o par servidor / página, e as portas todas");
@@ -7519,10 +7560,14 @@ if (want("favs")) {
   console.log(`  favorita que sumiu:    ${JSON.stringify({ depoisDeEstrelar: sG.rows, linha: s6.lastNotice, queria: s6.wantGone, linhaAinda: s6.rows })}`);
   console.log(`  geometria:             linha ${s1.rowH}px vs campo ${s1.inpH}px · botão ${s1.btnW}px dentro ${s1.btnInside} · padding ${s1.padRight}`);
   console.log(`  troca de idioma:       «${sPt.favsHead}»/«${sPt.wantFavs}» · «${sPt.nowHead}»/«${sPt.wantNow}» · ✕=${JSON.stringify(sPt.xLbl)} · caminho=${JSON.stringify(sPt.paths[0])}`);
+  console.log(`  uma linha de favorita (gaveta 390): ${JSON.stringify(geoPhone)}`);
+  console.log(`  uma linha de favorita (320px):      ${JSON.stringify(geoNarrow)}  (want sameLine=true, centros alinhados, rowH <= 40)`);
+  console.log(`  uma linha de favorita (largo 1200):  ${JSON.stringify(geoWide)}`);
   console.log(`  depois do ✕ do sumiu:  ${JSON.stringify({ rows: s7.rows, paths: s7.paths })}`);
   console.log(`  última fora:           ${JSON.stringify({ rows: s8.rows, head: s8.headHidden, lista: s8.listHidden, count: s8.count })} · config no fim=${JSON.stringify(cfgEnd.favs)}`);
-  console.log(`  flags estrelar/persistir/estrelaOrdem/navegar/alinhar(ponto de partida ${preMisaligned ? 'certo' : 'HARNESS'})/desestrelar/sumiu/geometria/idioma/vazio: ${[starOk, persistOk, restarOk, sortOk, navOk, alignOk, unstarOk, goneOk, geomOk, langOk, emptyOk].join('/')}`);
-  console.log(`  ${starOk && persistOk && restarOk && sortOk && navOk && alignOk && unstarOk && goneOk && geomOk && langOk && emptyOk ? "OK — a lista é do servidor (config.json, e sobrevive a um recarregar real), a estrela é da pasta onde se está e é re-derivada depois de recarregar, uma favorita navega e alinha o painel, o ✕ tira a estrela e nunca a pasta, uma pasta que sumiu diz-se na língua da página, e sem favoritos não há legenda nenhuma" : "PROBLEM — alguma das dez (ver flags acima)"} `);
+  console.log(`  O.K. das dezasseis? ${[starOk, persistOk, restarOk, sortOk, navOk, alignOk, sameLineOk, unstarOk, goneOk, geomOk, langOk, emptyOk].every(Boolean) ? 'sim' : 'NAO'} — flags: ${Object.entries({ starOk, persistOk, restarOk, sortOk, navOk, alignOk, sameLineOk, unstarOk, goneOk, geomOk, langOk, emptyOk }).map(([k, v]) => k + '=' + v).join(' ')}`);
+  console.log(`  flags estrelar/persistir/estrelaOrdem/navegar/alinhar(ponto de partida ${preMisaligned ? 'certo' : 'HARNESS'})/mesmaLinha/desestrelar/sumiu/geometria/idioma/vazio: ${[starOk, persistOk, restarOk, sortOk, navOk, alignOk, sameLineOk, unstarOk, goneOk, geomOk, langOk, emptyOk].join('/')}`);
+  console.log(`  ${starOk && persistOk && restarOk && sortOk && navOk && alignOk && sameLineOk && unstarOk && goneOk && geomOk && langOk && emptyOk ? "OK — a lista é do servidor (config.json, e sobrevive a um recarregar real), a estrela é da pasta onde se está e é re-derivada depois de recarregar, cada favorita é UMA linha (marcador + caminho cortado + ✕, centrados) nos dois níveis, uma favorita navega e alinha o painel, o ✕ tira a estrela e nunca a pasta, uma pasta que sumiu diz-se na língua da página, e sem favoritos não há legenda nenhuma" : "PROBLEM — alguma das dez (ver flags acima)"} `);
 }
 
 if (want("push")) {

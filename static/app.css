@@ -291,16 +291,17 @@
   .pathrow #favBtn { flex: none; width: 36px; padding: 0; display: inline-flex;
     align-items: center; justify-content: center; }
   #favBtn[aria-pressed="true"] svg { fill: currentColor; color: var(--amber); }
-  /* A favourite row: the path on ONE line, cut with an ellipsis (never wrapped — the
-     same rule as a session name), and the ✕ at its right end. The ✕ is TEXT, like the
-     two other ✕ of this app (#closeMenu, #lbClose): a dingbat, not an emoji, and it
-     inherits the row's metrics instead of adding geometry to phase.
-     The ✕ is always dim, never hidden: on a phone it is the only door that removes a
-     favourite, and hover-revealing it there would make the feature uncompletable. */
-  .entry.fav { padding-right: 30px; word-break: normal; }
-  .entry.fav .favstar { display: inline-flex; vertical-align: -3px; margin-right: 6px;
-    color: var(--amber); }
-  .entry.fav .nm { font-size: 13px; }
+  /* ONE flex row, `align-items: center`: the mark is centred on the row's axis, not parked
+     on the text baseline (the bulk-menu lesson, same failure: a block row puts its children
+     on the baseline, and the star sat 0.5px low while the path fell to its OWN line —
+     `display: block` on `.nm` is inherited from the session rows and silently broke the
+     favourite row into two lines, 56px tall instead of 34). The path keeps the ellipsis
+     from `.entry .nm`, and `min-width: 0` is what lets it shrink at all — the same lesson as
+     `.pathrow input`. The row reserves 30px at its right end for the ✕ (absolute). */
+  .entry.fav { display: flex; align-items: center; gap: 6px; padding-right: 30px;
+    word-break: normal; }
+  .entry.fav .favstar { flex: none; display: inline-flex; color: var(--amber); }
+  .entry.fav .nm { flex: 1; min-width: 0; font-size: 13px; }
   /* the 1px transparent border is not decoration: it is what lets the focus hint be a
      COLOUR change (never a width change, which would shift the label — AGENTS) */
   .entry.fav .favx { position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
