@@ -1280,6 +1280,12 @@ any raw key, or any word of pi's that moved.
 - **A tier-dependent check must put the page in the tier itself.** After a step that calls
   `clearDeviceMetricsOverride`, the harness window is 520px — a «desktop» read there is a
   phone read that agrees with itself, and the check comparing two tiers is vacuous.
+- **A sentence in the verdict can outrun the assertions behind it.** The `groups` OK line says
+  «the inner list is never re-scrolled», which covers *during* the roll and *after* it lands; only
+  *during* was asserted (`parked.top > 0 && rMid.sb.dl === parked.top`) while the landed number was
+  merely printed — a mutation that zeroed `#dirList`'s scroll in the roll's `finish` ran **green**
+  (2026-11-27). When a verdict says «never/always/sempre/nunca», walk every half of the sentence to
+  a flag, and run the forbidden act at each half.
 - **A claim that a guard works must come with the mutation that proves it bites** (disable
   the app rule, see the named flag go false, restore by exact text and diff to prove the
   restore). Two of this repo's guards were found to be vacuous exactly because nobody ran

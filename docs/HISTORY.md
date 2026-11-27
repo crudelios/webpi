@@ -4714,3 +4714,35 @@ três; fica dito como *soft spot* com predecessor, tal como a linha de contagem 
 costumava cair pela tolerância do pico não caiu nessa corrida, e o pico continua 63/60 contra
 o teto declarado de 60 e a tolerância de 81. O termo do pico (`trA.peak <= GROUP_PEAK_MAX`)
 não foi tocado.
+
+---
+
+## 2026-11-27 — «nunca é re-rolada» tinha dono só para uma das metades
+
+**O que se foi procurar.** A frase final do `--scenario groups` diz que *a lista interior
+nunca é re-rolada* enquanto o *roll* de um grupo manda a caixa por cima dela. Essa palavra —
+«nunca» — cobre dois instantes: **durante** o *roll* e **depois** de a caixa aterrar. O
+durante tinha dono (`rollDown` afirma `parked.top > 0 && rMid.sb.dl === parked.top`, e o
+*park* é um *scroll* a sério: o *fixture* do `side` deixava a lista curta, por isso o próprio
+`groups` empresta um `#gScrollPad` de 400 px ao `#dirList` e tira-o no fim — sem o pad, o
+*park* pedido era 0, `parked=0` e a comparação `30 === 0` era verdade porque nenhum dos dois
+veio de um *scroll*). O depois era **impresso e nada mais**.
+
+**A mutação que o mostrou (MUT GB, com a árvore de HEAD intacta):** no `finish` do *roll*,
+`if (expand) { const dl = $('dirList'); if (dl) dl.scrollTop = 0; }` — exatamente o gesto
+que a frase proíbe, no instante em que a caixa volta a ser CSS. Resultado: **todas as
+bandeiras verdadeiras** e a linha impressa a dizer «scroll da lista `30/202px -> 30 durante,
+0 reaberta`». A aplicação estava a fazer a coisa certa; a asserção não estava lá.
+
+**O que ficou (`fbb5961`):** `rollEnds` passa a afirmar `rOpen.sb.dl === parked.top`. Com a
+asserção nova, a mesma MUT GB fecha `rollEnds` e o cenário fica PROBLEM; limpo, 38 s verde
+(com `30 === 30`).
+
+**Uma suspeita minha que estava errada, e fica dito para ninguém a repetir.** A meio do
+trabalho afirmei que `pinOk` era vacua («a caixa cresce com o filho plantado em qualquer
+das situações, o `grew >= box` é sempre verdade»). É falsa: com MUT GA — deixar a caixa
+presa ao pixel medido no fim do *roll* (`body.style.height = scrollHeight + 'px'`) — a
+corrida veio `pinOk=false`, `rollEnds=false`, `motionOk=false`, com `fechada none/"719px"`
+impresso. O `grow` planta um filho **dentro** da caixa, por isso um pino de altura não a
+deixa crescer: a alegação do pino já tinha dono desde antes. O que não tinha dono era a
+outra metade, a do *scroll*.
