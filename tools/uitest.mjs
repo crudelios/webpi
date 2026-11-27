@@ -5405,9 +5405,11 @@ if (want("side")) {
   await sleep(1100);
   const afterTap = await ev(where);
   console.log(`  (a âncora é a legenda «Diretório atual»: categoria (legenda + lista) pintada ${afterTap.cat}px vs janela do painel ${afterTap.vh}px → cabe? ${afterTap.catFits}; pelo «Ir» era ${atGo.cat}px, cabe? ${atGo.catFits})`);
-  // Park helper: put the caption at a chosen pixel of the panel (the step establishes the
-  // position it measures — «write the park once» is not enough, the app owns the scroll and
-  // lands it back). Aims from the caption's own offset inside the content.
+  // Park helper: put the caption at a chosen pixel of the panel — a NEGATIVE one puts it
+  // above the top edge (off the panel, the state rule 1 owns). The step establishes the
+  // position it measures: «write the park once» is not enough, the app owns the scroll and
+  // lands it back, and a park that depends on where the previous act left the panel makes
+  // the next guard fail on its PRECONDITION instead of its outcome (seen with MUT H).
   const parkCap = (px) => ev(`(() => { const as = document.getElementById('sidebar'),
       c = document.getElementById('dirNowHead');
     const off = c.getBoundingClientRect().top - as.getBoundingClientRect().top + as.scrollTop;
@@ -5417,9 +5419,7 @@ if (want("side")) {
   // folder's list would FIT (that is the whole difference from rule 2b: the pin would have
   // restored the pixel, and that pixel was off the top of the panel, so the folder list the
   // reader just navigated to would have been left invisible).
-  await ev(`(() => { const as = document.getElementById('sidebar');
-    as.scrollTop = as.scrollTop + 300; return 1; })()`);
-  await sleep(300);
+  await parkCap(-250); await sleep(300);
   const atTop1 = await ev(where);
   await ev(`(async () => { const p = document.getElementById('pathInput');
     p.value = '${path.join(CHEIA, 'gordo_7')}'; document.getElementById('goBtn').click();
@@ -7598,6 +7598,18 @@ if (want("favs")) {
              vh: as.clientHeight,
              fits: (() => { const s = document.getElementById('dirsHead').closest('section');
                return s ? s.getBoundingClientRect().height <= as.clientHeight : null; })(),
+             // the NEW anchor: the «Diretório atual» caption, and what has to fit is the
+             // caption plus the list under it, both as PAINTED boxes (a capped #dirList
+             // paints its visible height, not its scrollHeight)
+             capNow: Math.round(document.getElementById('dirNowHead').getBoundingClientRect().top - ar.top),
+             cat: Math.round(document.getElementById('dirList').getBoundingClientRect().bottom
+                             - document.getElementById('dirNowHead').getBoundingClientRect().top),
+             catFits: (document.getElementById('dirList').getBoundingClientRect().bottom
+                       - document.getElementById('dirNowHead').getBoundingClientRect().top) <= as.clientHeight,
+             clearRow: (() => { const cm = document.getElementById('closeMenu'),
+                                  f = document.querySelector('#dirList .entry');
+               if (!cm || !f || getComputedStyle(cm).display === 'none') return true;
+               return f.getBoundingClientRect().top >= cm.getBoundingClientRect().bottom; })(),
              clearX: (() => { const cm = document.getElementById('closeMenu'), pr = document.querySelector('.pathrow');
                if (!cm || !pr || getComputedStyle(cm).display === 'none') return true;
                return pr.getBoundingClientRect().top >= cm.getBoundingClientRect().bottom; })(),
@@ -7648,7 +7660,7 @@ if (want("favs")) {
   // is inside the ✕'s circle). Same two moves the app performs, and the SAME clearance: the
   // head to the edge, then push DOWN until the control starts below the ✕'s bottom.
   const parkFor = async (sel) => ev(`(() => { const as = document.getElementById('sidebar'),
-      h = document.getElementById('dirsHead'), x = document.getElementById('closeMenu');
+      h = document.getElementById('dirNowHead'), x = document.getElementById('closeMenu');
     as.scrollTop += h.getBoundingClientRect().top - as.getBoundingClientRect().top;
     const want = () => { const e = document.querySelector(${JSON.stringify(sel)});
       if (!e) return { missing: true };
@@ -7806,9 +7818,10 @@ if (want("favs")) {
   // o par declarado pela aplicação: cabeçalho colado no topo (ou abaixo, para a linha sair
   // de baixo do ✕) + a linha desimpedida do ✕. Sem a segunda metade o toque na estrela
   // passava a ser um toque no ✕ — e as bandeiras todas desta cena caíam, como caíram.
-  const alignOk = ((s4.align >= -2 && s4.align <= 70 && s4.clearX) || (s4.st >= s4.max && s4.clearX))
-    && s4.fits === false;   // the app's own decision input at that instant: the section did
-                            // NOT fit the window, so lining up was the required half
+  const alignOk = ((s4.capNow >= -2 && s4.capNow <= 70 && s4.clearRow)
+                   || (s4.st >= s4.max && s4.clearRow))
+    && s4.catFits === false;   // the app's own decision input at that instant: the list under
+                               // the caption did NOT fit, so lining up was the required half
   const preMisaligned = Math.abs(pre.align) > 70 || pre.st >= pre.max;  // the step's OWN precondition
   const unstarOk = s5.rows === 1 && s5.paths[0] === A && bAlive && s5.pathInput === A;
   const goneOk = sG.rows === 2 && s6.rows === 2 && s6.lastNotice === s6.wantGone && s7.rows === 1;
@@ -7836,7 +7849,7 @@ if (want("favs")) {
   console.log(`  duas favoritas:        ${JSON.stringify(s3.paths)}\n    ordem da pagina=${JSON.stringify(s3.paths.join('|'))} ordem do servidor=${JSON.stringify([A, B].sort((x, y) => String(x).toLowerCase() < String(y).toLowerCase() ? -1 : 1).join('|'))} (want a lista vem do servidor, nao da pagina)`);
   console.log(`    recarregar esperou ${bootWait} x 300ms pelo browse de arranque; taps: estrela1=${JSON.stringify(tStar)} estrela2=${JSON.stringify(tStar2)} xB=${JSON.stringify(tXB)} linhaA=${JSON.stringify(tRowA)} linhaGone=${JSON.stringify(tRowG)} xGone=${JSON.stringify(tXGone)} xA=${JSON.stringify(tXA)}`);
   console.log(`  tocar numa favorita:   ${JSON.stringify({ pathInput: s4.pathInput, dirRows: s4.dirRows, cur: s4.cur })} (want navegar e a linha marcada)`);
-  console.log(`  o painel alinhado:     antes ${JSON.stringify(pre)} → depois do toque (o que a página fez sozinha) ${JSON.stringify({ align: s4.align, st: s4.st, max: s4.max })}; alinhado à mão: ${JSON.stringify({ align: s4b.align, st: s4b.st, max: s4b.max })} (want antes longe do topo, depois colado — e a linha fora do ✕: ${s4.clearX}/${s4b.clearX})`);
+  console.log(`  o painel alinhado:     antes ${JSON.stringify(pre)} → depois do toque (o que a página fez sozinha) ${JSON.stringify({ capNow: s4.capNow, cat: s4.cat, catFits: s4.catFits, st: s4.st, max: s4.max })}; alinhado à mão: ${JSON.stringify({ capNow: s4b.capNow, st: s4b.st, max: s4b.max })} (want a legenda colada no topo e a PRIMEIRA FILEIRA desimpedida do ✕: ${s4.clearRow}/${s4b.clearRow}; a linha do caminho já não é o que fica na borda — com a âncora na legenda ela sobe para cima do topo: ${s4.clearX}/${s4b.clearX})`);
   console.log(`  ✕ duma favorita:       ${JSON.stringify({ rows: s5.rows, paths: s5.paths, pathInput: s5.pathInput })} · a pasta continua em disco: ${bAlive} (want a estrela fora, a pasta intacta, sem navegar)`);
   console.log(`  favorita que sumiu:    ${JSON.stringify({ depoisDeEstrelar: sG.rows, linha: s6.lastNotice, queria: s6.wantGone, linhaAinda: s6.rows })}`);
   console.log(`  geometria:             linha ${s1.rowH}px vs campo ${s1.inpH}px · botão ${s1.btnW}px dentro ${s1.btnInside} · padding ${s1.padRight}`);
@@ -8098,7 +8111,7 @@ ws.close(); chrome.kill(); server.kill(); await sleep(600);   // let chromium cl
 {
   const ran = ALL_SCENARIOS.filter((n) => want(n));
   console.log(`\nharness ran ${ran.length} scenario(s) [${ran.join(" ")}] in ${((Date.now() - T0) / 1000).toFixed(0)}s`
-    + `\n  tiers: core ~93s · one area 6–38s · all ~294s (measured 2026-11-27) — pick the cheapest the diff fits (AGENTS.md).`);
+    + `\n  tiers: core ~93s · one area 6–38s · all ~298s (measured 2026-11-27) — pick the cheapest the diff fits (AGENTS.md).`);
 }
 console.log(KEEP ? "  sandbox kept for eyeballing: " + box : "  sandbox removed (pass --keep to keep it)");
 if (!KEEP) { try { rmSync(box, { recursive: true, force: true }); } catch (e) { console.log("  (sandbox left behind:", e.code + ")"); } }

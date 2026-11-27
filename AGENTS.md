@@ -185,8 +185,10 @@ not a promise:
   24→26 s, and `side` 22→24 s when the ✕ stack-and-tap probes joined it the same day; `all`
   re-measured at 294 s, still 28 guards), and when `side` grew the «fits / does not fit» pair
   (2026-11-27: 24→26 s — two extra navigations and parks, one per tier; `all` re-measured at
-  the same 294 s, still 28 guards, 28/28 green):
-  **`core` = 93 s (14 guards), `all` = 294 s (28 guards), one
+  the same 294 s, still 28 guards, 28/28 green), and when the same probe was re-anchored on the
+  «Diretório atual» caption with three rules and a session-seeded fixture (`side` 26→30 s — a
+  park helper and one navigation per rule; `all` 294→298 s, still 28 guards, 28/28 green):
+  **`core` = 93 s (14 guards), `all` = 298 s (28 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -699,27 +701,32 @@ page asks: `GET /api/live_turn`.
 
 ### Chrome: sidebar, header, menus, composer
 
-- **A folder change lands at the top of the panel — only when the section does not fit**:
-  `revealDirPanel()` lines the «Diretórios» head up with the top edge of the `aside` (its
-  scroller in both tiers), and only through the three doors that ARE a navigation —
-  `browse(path, true)`: a folder row, «Ir»/Enter, a folder just created. A redraw of the SAME
-  folder (boot, every `/api/status`) must leave the reader's scroll where it was; the
-  alignment runs *after* `await loadSessions()`, because the sessions list sits ABOVE the
-  directory section and repainting it moves the head being lined up — and the height below is
-  only known after that same repaint.
-  Then it asks whether lining up gains anything: the directories **section** is measured by its
-  PAINTED box (`getBoundingClientRect()`, never «rows × row-height»), and if that box fits the
-  aside's `clientHeight` the scroll is not touched at all (the user, 2026-11-27: «apenas fazer
-  scroll se a parte dos directórios não couber toda verticalmente na janela. Se couber, deixar o
-  scroll quieto e sossegado»; and «a altura deve reflectir os 5 directórios visíveis, não os 20»).
-  At the wide tier `#dirList`/`#sessionList` carry their own 26vh bars, so a 20-folder section
-  paints ~393px inside an 847px window and the panel stays put; on the phone the same folder
-  paints ~912px over a 700px window and must align. Every navigation door lives INSIDE that
-  section (a folder row, the path input + «Ir», the star, a favourite row, «Nova pasta»), so at
-  the instant a navigation happens the section is already on the screen — there is no reachable
-  «it fits but it is off-screen» state to chase. `side` guards the PAIR in both tiers
-  (`alignOk` requires `fits === false`; `quietOk` and `wideQuietOk` require the head still far
-  below the edge and `max > 0`, so a clamp can never read as a choice).
+- **A folder change lands on the «Diretório atual» caption** (re-anchored 2026-11-27 from the
+  «Diretórios» head: «vamos alinhar pelo "diretório atual"… o sidebar está sempre a fazer
+  scroll para trás e para a frente»). Three rules, in this order, through the three doors that
+  ARE a navigation — `browse(path, true)`: a folder row, «Ir»/Enter, a folder just created — and
+  measured *after* the new folder is painted and `await loadSessions()` (only then are the new
+  list's height and the sessions list above it known):
+  **1.** the caption is above the `aside`'s top edge → bring it back down to the edge;
+  **2a.** not above, and the new list does not fit under it → bring it to the edge;
+  **2b.** it all fits → the caption lands on the **exact screen pixel** it held at the instant
+  of the tap (`browse` captures `dirNowPixel()` before anything is repainted and `revealDirPanel`
+  puts it back, scrolling the panel if it must). The jump 2b undoes is the sessions list ABOVE
+  the caption changing height with the folder; a redraw of the SAME folder (boot, every
+  `/api/status`) still never touches the reader's scroll.
+  «Fits» is measured on **PAINTED boxes** (`getBoundingClientRect()`, never «rows × row-height»,
+  never the list's `scrollHeight`): at the wide tier `#dirList` is capped at 26vh and owns its
+  own bar, so 20 folders paint as ~5 rows («a altura deve reflectir os 5 visíveis, não os 20»).
+  Two consequences of that geometry, both measured, both printed by the scenario, neither to be
+  «fixed»: a caption can only *reach* the top edge when there is a window of content **below**
+  it, so with a list that fits it lands as high as the panel can go (`scrollTop = max`; measured
+  116px) — and at the wide tier rules 1/2a are unreachable (the whole scroll, 494px, is shorter
+  than the caption's offset, 554px, and the category, 254px, is shorter than the 847px window):
+  the wide tier **always** pins, a 20-folder list included. `side` guards all of it
+  (`alignOk` both doors with `catFits === false` and the caption at the edge; `rule1Ok` — the
+  caption was off the top and came back, the pixel deliberately not preserved; `pinOk`, narrow;
+  `widePinOk`, wide — both with `ses 0 → 3` session rows as the real shift and the shift itself
+  required ≥ 20px, so a guard cannot pass on a fixture that changed nothing).
   The drawer's ✕ (`#closeMenu`) is `position: fixed` and rides OVER the panel's content, and
   its press beating whatever is under it is the whole rule (the user, 2026-11-27: «todo o
   conteúdo do sidebar pode ficar à largura total, a única exigência é que um press no X tenha
@@ -731,7 +738,11 @@ page asks: `GET /api/live_turn`.
   head at scrollTop 0, a folder row at the panel's bottom). What the landing state must never
   do is park a CONTROL under the circle, so `revealDirPanel()` nudges after aligning —
   DOWN means LESS scroll (`Math.max(0, …)`, never un-scrolling out of the section) — until the
-  circle's bottom is above the row's top. That is `side`'s `alignOk` pair and its `stackOk`/
+  circle's bottom is above the top of **the first folder row**. It used to be the path row;
+  with the caption as the anchor the path row sits ABOVE the caption, so after an alignment it
+  is off the window and the control under the circle is the row the reader is about to tap.
+  The caption itself is a heading — chrome, never a press target — so it may ride under the
+  circle. That is `side`'s `clearRow` inside `alignOk`, and its `stackOk`/
   `pressOk` (the pilha at the ✕'s centre at three panel positions, and a real tap there that
   closes the drawer instead of opening the folder under it). `.pathrow input { min-width: 0 }`
   stays for its own reason: a flex item's content-based minimum refuses to shrink, and the

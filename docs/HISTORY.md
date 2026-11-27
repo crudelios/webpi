@@ -4938,3 +4938,87 @@ na regra do harness: um *helper* que alinha não pode chamar a porta que o passo
 **Custos:** `side` 24→26 s (uma navegação e um parque por nível), `favs` mantém-se 25–26 s
 (só o *fixture* cresceu: 6→20 filhos, para que a metade «alinha» continue a ter de
 alinhar), `all` re-medido **294 s, 28/28 verde** — a mesma banda de antes.
+
+## 2026-11-27 — a âncora do painel passou do título «Diretórios» para a legenda «Diretório atual»
+
+O corte anterior («só alinha se não couber») não bastou: «vamos alinhar pelo \"diretório
+atual\"», com três regras e a razão nelas mesmas — «a ideia é permitir uma navegação rápida
+dos directórios, o que não acontece porque o sidebar está sempre a fazer scroll para trás e
+para a frente».
+
+1. a categoria estiver **acima** do topo do painel → alinha o topo por ela;
+2. não estando acima:
+   2a. se a lista nova **não couber** toda → alinha o topo por ela;
+   2b. se couber → a legenda fica **exactamente ao mesmo píxel do ecrã**, nem que para isso
+       tenha de se fazer scroll à janela.
+
+**O desenho.** Em `browse()`, antes de qualquer repintura, captura-se `dirNowPixel()` (o píxel
+da legenda medido contra a borda de topo do `aside`, por isso a altura do cabeçalho nunca
+entra no número); `revealDirPanel(anchor)` decide depois da pasta nova estar pintada e do
+`await loadSessions()`. As regras 1 e 2a são o MESMO gesto (`scrollTop += top()`) e vivem no
+mesmo ramal; a 2b é o pin: `scrollTop = (píxel actual + scroll) − anchor`, que desfaz o
+deslocamento que a repintura de cima causou. O que «cabe» são as caixas **pintadas** da
+legenda e da lista (`getBoundingClientRect()` da legenda ao fundo da caixa da lista), nunca
+`scrollHeight` nem nº×altura.
+
+**Medido (390×700, janela do painel = 700px):**
+
+```
+2a, «Ir» para aa_cheia (20 filhos):  legenda 431px → 37px   (categoria pintada 771px > 700px)
+2a, toque numa pasta:                legenda 560px → 37px   (painel a 394 de 1030, 1ª fileira
+                                                               desimpedida do ✕: true)
+1,  legenda estacionada a -249px:    → 116px, painel a 315 de 315 (o máximo) — ver abaixo
+2b, pin_from (0 sessões) → pin_to (3): 201px → 202px, com 129px de deslocamento DESFEITO
+a largo, a MESMA pasta de 20 filhos:  categoria 254px vs janela 847px → PINADA 200px → 201px
+```
+
+**Duas consequências da geometria, medidas e impressas, para ninguém as «corrigir»:**
+
+- uma legenda só *chega* ao topo se houver uma janela de conteúdo **por baixo** dela
+  (`offset ≤ max ⟺ o que está abaixo ≥ janela`). Com uma lista que cabe, isso é falso por
+  definição: a regra 1 não pode colar a legenda na borda — cola-a o mais alto que o painel
+  aguenta (`scrollTop = max`; medido 116px). O que a regra 1 faz de verdade é **não** seguir o
+  pin: o pin visava um píxel que já estava fora do topo, e deixaria lá a lista para onde o
+  leitor acabou de navegar. Por isso `rule1Ok` asserta o que o olho vê (a legenda voltou para
+  dentro; o píxel NÃO foi preservado, `atR1.cap − atTop1.cap > 50`) e não um valor de scroll
+  que só um dos ramales produziria — no caso «cabe» os dois ramais **dão o mesmo scroll**,
+  porque ambos batem no `max`. Não há mutação que separe os dois nesse estado; escrevo-o aqui
+  para alguém não ir procurar uma.
+- ao nível largo as regras 1 e 2a são **inalcançáveis**: o scroll máximo do painel (494px) é
+  mais curto que o offset da legenda (554px) e a categoria (254px) mais curta que a janela
+  (847px). Ou seja, a largo o painel *só* pinha — inclusive uma pasta de 20 directórios, que é
+  exactamente o «os 5 visíveis, não os 20» do pedido. O cenário imprime os três números com
+  `reachW` em vez de fingir que uma guarda correu.
+
+**O *fixture* que faz a regra 2b morder.** A única coisa acima da legenda que depende da pasta
+é a **lista de sessões** (`loadSessions` repinta-a antes do acto) — sem uma diferença real
+entre as duas pastas o pin não tem nada para desfazer e a bandeira passava com a aplicação a
+não fazer nada. Por isso o par `pin_from` / `pin_to` é **idêntico em pastas** (12 filhos cada,
+as duas listas cabem) e só diferem nas sessões: 0 e 3, escritas em JSONL no directório que
+o próprio `server.py` nomeia (`session_dir_name`), porque é o servidor que decide o que a
+lista é, não a página. A bandeira exige `ses: 0 → 3` e que o deslocamento medido seja ≥ 20px;
+sem o pin o píxel sairia 129px ao lado.
+
+**O ✕ da gaveta mudou de protegido.** Com a âncora na legenda, o que fica por baixo do círculo
+depois de alinhar deixou de ser a linha do caminho (essa subiu para CIMA da legenda e sai pela
+borda) e passou a ser a **primeira fileira de pastas** — justo aquilo que o leitor vai tocar.
+O empurrão é o mesmo (`Math.max(0, st − need)`), com o alvo trocado; a legenda é um título
+(chrome, nunca alvo de toque) e pode ficar por baixo do círculo. No `favs`, o `clearX` antigo
+(a linha do caminho desimpedida) passou a impresso-informativo: a sua resposta certa é `false`
+de propósito nesse estado, e a asserção passou para `clearRow`.
+
+**Mutação M-H** (ramal do alinhamento desligado, `if (false && …)`, repostas com
+`git checkout --` e `git diff` vazio): `alignOk=false` com os dois portais a mostrar o número
+certo — pelo «Ir» a legenda ficava a **432px** em vez de 37px, e pelo toque a **431px** em vez
+de 37px, 6/21 fileiras à vista em vez de 18. O `rule1Ok` foi vermelho por um motivo que não
+era o seu: a asserção da *pré-condição* (a legenda acima do topo) falhou porque o estado de
+entrada vinha do pouso do passo anterior, que a mutação tinha mudado. Remédio ao lado da
+regra do harness: o passo passa a **estabelecer** o próprio estado (`parkCap(-250)` põe a
+legenda acima da borda a partir do offset dela, em vez de «soma 300 ao que lá estava»), e o
+comentário do *helper* diz porquê — um parque que depende do predecessor faz a guarda seguinte
+falhar na pré-condição em vez do resultado.
+
+**Custos re-medidos:** `side` 26→30 s (um parque e uma navegação por regra, mais o *fixture*
+de sessões), `favs` mantém-se 26 s, `all` 294→**298 s**, 28/28 verde. Nota de método: as
+duas corridas de `all` (a verde e esta) foram a sério, uma de cada vez; e o `side` verde
+antes da mutação e vermelho com ela é o par que a AGENTS pede, não duas corridas soltas.
