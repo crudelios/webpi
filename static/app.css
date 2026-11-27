@@ -306,6 +306,25 @@
      rest comes from a margin on the first bubble instead. */
   #chat { flex: 1; overflow-y: auto; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 10px; }
   #chat > :first-child { margin-top: 12px; }
+  /* ── Selection: the chrome is not text ────────────────────────────────────────
+     Until 2026-11-27 there was no user-select rule ANYWHERE, so every piece of
+     chrome in a bubble was selectable — the header («user⋯», «pi»), the ⋯, the
+     «✓ 8s», the «Comando:»/«Resultado:» captions, the fade bands, the «início da
+     conversa» marker, the fading notices — and one long-press starting in the wrong
+     place collected half of the conversation with all of that inside it. So the rule
+     is INVERTED: off for the chat, on for the things that ARE text. That ordering is
+     the whole point — a list of «chrome» would have to grow with every widget we
+     ever draw, while the list of text is finished.
+     The sidebar is deliberately untouched (default `auto`): a folder path and a
+     session name are copied a lot, and they are not the chat's problem.
+     This is only HALF of the boundary: the other half is JS (clampSelToTurn in
+     app.js — a selection never reaches past its TURN). --scenario sel asserts the
+     pair: what CSS declares and what the page actually lets a selection become. */
+  #chat { user-select: none; }
+  #chat .md, #chat pre, #chat .tres, #chat .targs, #chat .tdiff { user-select: text; }
+  /* the fade bands live INSIDE a box that is text, so they would inherit `text`:
+     they are chrome (drawn, empty, pointer-events: none) and must stay out */
+  #chat .tfade { user-select: none; }
   .msg { max-width: 80%; min-width: min(260px, 100%); border-radius: var(--radius, 10px); word-wrap: break-word;
   overflow-wrap: anywhere; position: relative; --fade: var(--panel2);
   /* the two magic constants of the sticky anatomy, named so they can be

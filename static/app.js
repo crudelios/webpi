@@ -1970,6 +1970,7 @@ function wakeHold(on) {
 // clear all transient state and refetch history+state (guaranteed order)
 function fullResync(msg, kind) {
   streaming = false; updateSendBtn(); wakeHold(false);
+  dropChatSelection();          // the wipe may take the very bubbles a selection points into
   // the live MESSAGE is left alone on purpose: pi has no copy of it yet (it enters
   // get_messages only at message_end), so dropping it here is how a link blip used to
   // throw away the text already streamed. reattachLiveMsg() puts its bubbles back
@@ -2070,8 +2071,9 @@ function bubbleDoors(el, det, { paint, noAutoClose = () => false } = {}) {
   };
   el.__bulk = (want) => {
     det.__user = true;                              // human intent, for good
-    if (paint) paint();
-    det.open = want;
+    if (paint) paint();                             // repaints boxes: a selection inside one
+    det.open = want;                                // would now point at detached text nodes
+    dropChatSelection();
     if (want) toolWatcher.observe(el); else toolWatcher.unobserve(el);
   };
 }
@@ -3267,6 +3269,7 @@ function loadOlder() {
 function insertOlder(page, done) {
   let i = 0;
   let tail = null;    // the chunk's own last placed element (insert-after door)
+  dropChatSelection();          // the walk moves elements; a range into one of them is stale
   const step = () => {
     // identity diff, never a child COUNT: renderMessage may also REMOVE a
     // chat child (the merge dedup takes out an orphan result card once its
@@ -5239,6 +5242,154 @@ function closeSidebar(animate = true) {
 const isMobile = () => window.matchMedia('(max-width: 760px)').matches;
 const sbEl = $('sidebar');
 
+// ═════════ SELECTION: a turn is the whole world (the phone, 2026-11-27) ═════ //
+// «Um dedo do sítio errado e de repente selecciona a página quase toda.» Two halves,
+// two owners: CSS decides WHAT can join a selection (app.css: only `.md`, `pre` and the
+// tool boxes are text, the chrome is not), this decides HOW FAR it reaches: the TURN —
+// from the user bubble that opened it to the next one. NOT one bubble: one pi message
+// is spread over a text bubble, a reasoning bubble and a dozen tool cards, so a wall
+// per bubble would cut an answer in half. The same notion the re-anchor dedupe walks
+// (TURN_CAP above), for the same reason.
+// The pair rule (AGENTS): write the selection ONLY when it is not already inside its
+// turn. Writing it unconditionally fights the browser's own drag, and a handler that
+// writes what its own event reports can re-fire forever.
+const SEL_EDGE_SLOP = 24;            // px: a press this close to an end holds a handle
+let selWriting = false;              // our own write must not re-enter the clamp
+let turnMemo = { first: null, last: null };
+// true when sibling `a` comes before sibling `b` in the chat (both are #chat children)
+const sibBefore = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+function inTurn(el, t) {
+  return el === t.first || el === t.last || (sibBefore(t.first, el) && sibBefore(el, t.last));
+}
+// the #chat child that owns this node (a bubble, a compaction divider, a notice)
+function chatChildOf(node) {
+  let el = node && (node.nodeType === 1 ? node : node.parentElement);
+  if (!el || !chat.contains(el)) return null;
+  while (el.parentElement && el.parentElement !== chat) el = el.parentElement;
+  return el.parentElement === chat ? el : null;
+}
+const turnOpens = (el) => !!(el && el.classList && el.classList.contains('user'));
+function turnOf(bubble) {
+  const m = turnMemo;
+  // the memo is valid while both edges are still in the page and still straddle this
+  // bubble: a drag fires selectionchange at every step and must not walk the chat each time
+  if (m.first && m.last && m.first.isConnected && m.last.isConnected && inTurn(bubble, m)) return m;
+  const kids = [...chat.children];
+  const i = kids.indexOf(bubble);
+  if (i < 0) return null;
+  let a = i, b = i;
+  while (a > 0 && !turnOpens(kids[a - 1])) a--;
+  while (b + 1 < kids.length && !turnOpens(kids[b + 1])) b++;
+  turnMemo = { first: kids[a], last: kids[b] };
+  return turnMemo;
+}
+function clampSelToTurn() {
+  if (selWriting) return;
+  const s = document.getSelection();
+  if (!s || !s.rangeCount || s.isCollapsed) return;
+  const ae = document.activeElement, tag = ae && ae.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || (ae && ae.isContentEditable)) return;
+  const ab = chatChildOf(s.anchorNode);
+  if (!ab) return;                    // did not begin in the chat: not ours to own
+  const t = turnOf(ab);
+  if (!t) return;
+  const fb = chatChildOf(s.focusNode);
+  if (fb && inTurn(fb, t)) return;    // already inside: never write, never fight
+  selWriting = true;
+  try {
+    // the anchor stays exactly where the reader put it; only the far end is stopped.
+    // setBaseAndExtent keeps anchor/focus roles (isBackwards follows the geometry), so
+    // the handle the reader is holding is still the one they are holding.
+    const edge = (!fb || sibBefore(t.last, fb)) ? t.last : t.first;
+    const off = (edge === t.last) ? edge.childNodes.length : 0;
+    s.setBaseAndExtent(s.anchorNode, s.anchorOffset, edge, off);
+  } catch (err) { /* a browser that refuses the write: the selection stays as it is */ }
+  selWriting = false;
+}
+document.addEventListener('selectionchange', clampSelToTurn);
+
+// The reader is holding a selection handle: that finger belongs to the SELECTION — not
+// to the drawer, and not to a box's sideways scroll. The twin of scrollerWants() below,
+// same shape on purpose: the decision is made once per finger, at the finger's START
+// point (where it grabbed), and it hands the finger over instead of stealing it back.
+function selectionHolds(x, y) {
+  const s = document.getSelection();
+  if (!s || !s.rangeCount || s.isCollapsed || !chat.contains(s.anchorNode)) return false;
+  const rects = s.getRangeAt(0).getClientRects();
+  if (!rects.length) return false;    // a selection with no box (hidden, collapsed body)
+  const near = (r) => x >= r.left - SEL_EDGE_SLOP && x <= r.right + SEL_EDGE_SLOP &&
+                      y >= r.top - SEL_EDGE_SLOP && y <= r.bottom + SEL_EDGE_SLOP;
+  return near(rects[0]) || near(rects[rects.length - 1]);
+}
+
+// The doors that END a selection: a panel gesture that took the finger, and any redraw
+// (its bubbles may be the ones the selection points into, and a range into a detached
+// node is how a «ghost» selection behaves weirdly). NOT a plain page scroll: select,
+// scroll, then copy is a real flow on a phone, and with the turn cap in force a
+// selection that survives a scroll is still bounded by one turn.
+function dropChatSelection() {
+  const s = document.getSelection();
+  if (!s || !s.rangeCount) return;
+  if (!chat.contains(s.anchorNode) && !chat.contains(s.focusNode)) return;   // composer, path row
+  s.removeAllRanges();
+}
+
+// A double-tap inside a box of code or output selects ONE LINE. Native double-tap
+// selects a whitespace-delimited run, which inside a log line is a useless fragment,
+// and one line is exactly what gets copied out of pi's output. Prose is left to the
+// native word selection deliberately: it is good, and this door would only fight it.
+// (Two taps also means two `click`s: safe here because a click only toggles a bubble
+// when it lands on a `summary`, and these boxes live in the body.)
+const DBL_TAP_MS = 340, DBL_TAP_MOVE = 24;
+let lastTap = { t: 0, x: 0, y: 0 };
+function caretAt(x, y) {
+  if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+  const cp = document.caretPositionFromPoint && document.caretPositionFromPoint(x, y);
+  return cp ? { startContainer: cp.offsetNode, startOffset: cp.offset } : null;
+}
+// char offset inside box.textContent -> (text node, offset): a diff's text is spread
+// over spans, so the offset has to be mapped back before anything can select it
+function pointAtOffset(root, target) {
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n, seen = 0;
+  while ((n = w.nextNode())) {
+    const len = (n.nodeValue || '').length;
+    if (seen + len >= target) return { node: n, off: target - seen };
+    seen += len;
+  }
+  return null;
+}
+function selectLineAt(box, x, y) {
+  const cr = caretAt(x, y);
+  if (!cr || !cr.startContainer || !box.contains(cr.startContainer)) return;
+  const probe = document.createRange();
+  probe.selectNodeContents(box);
+  probe.setEnd(cr.startContainer, cr.startOffset);
+  const at = probe.toString().length;            // the caret as a char offset in the box
+  const txt = box.textContent;
+  const a = txt.lastIndexOf('\n', at - 1) + 1;
+  let b = txt.indexOf('\n', at);
+  if (b < 0) b = txt.length;
+  while (b > a && txt[b - 1] === '\r') b--;
+  if (b - a < 1) return;                          // an empty line: nothing to select
+  const pa = pointAtOffset(box, a), pb = pointAtOffset(box, b);
+  if (!pa || !pb) return;
+  const r = document.createRange();
+  r.setStart(pa.node, pa.off); r.setEnd(pb.node, pb.off);
+  const s = document.getSelection();
+  s.removeAllRanges(); s.addRange(r);             // inside one box: the turn clamp leaves it
+}
+chat.addEventListener('pointerup', (e) => {
+  if (e.pointerType !== 'touch') return;          // a mouse keeps the native behaviour
+  const now = Date.now();
+  const again = now - lastTap.t < DBL_TAP_MS &&
+    Math.abs(e.clientX - lastTap.x) <= DBL_TAP_MOVE && Math.abs(e.clientY - lastTap.y) <= DBL_TAP_MOVE;
+  lastTap = { t: now, x: e.clientX, y: e.clientY };
+  if (!again) return;
+  const box = e.target.closest && e.target.closest('.tres, .targs, .tdiff, .prebox > pre');
+  if (box) selectLineAt(box, e.clientX, e.clientY);
+}, { passive: true });
+
 // A sideways drag that starts inside a box which can scroll THAT way belongs to the
 // box, never to the drawer: sliding a table (or a code block) across a phone was
 // opening the sidebar instead (reported 2026-11-26, the day the table scrollers
@@ -5279,6 +5430,7 @@ function bindPanelDrag({ target, dir, ghost, gate, onArm, onRelease }) {
       // no `preventDefault()`, so the browser scrolls it and the panel never moves.
       // Decided ONCE per finger, or a box that runs out of room mid-drag would hand
       // the same gesture to the drawer half-way through.
+      if (selectionHolds(st.x0, st.y0)) { st.owned = true; return; }   // a handle owns the finger
       if (scrollerWants(e.target, target, st.dx)) { st.owned = true; return; }
       st.dragging = true;
       if (onArm) onArm();
@@ -5344,7 +5496,7 @@ function bindPanelDrag({ target, dir, ghost, gate, onArm, onRelease }) {
 bindPanelDrag({
   target: chat, dir: 1, ghost: true,
   gate: () => !sbEl.classList.contains('open'),
-  onArm: () => hideKMenus(),            // the ⋯ menu steps aside now, not at the gesture's end
+  onArm: () => { hideKMenus(); dropChatSelection(); },  // the ⋯ menu steps aside now, not at the gesture's end
   onRelease: (dragPx, w, landed) => { if (landed) openSidebar(false); },  // the swipe already glued the ✕ itself
 });
 
@@ -5353,6 +5505,7 @@ let dragSuppress = false;
 bindPanelDrag({
   target: document, dir: -1, ghost: false,
   gate: () => sbEl.classList.contains('open'),
+  onArm: () => dropChatSelection(),     // the panel gesture is not about the text
   onRelease: (dragPx, w, landed) => {
     if (dragPx > 24) { dragSuppress = true; setTimeout(() => dragSuppress = false, 400); }
     if (landed) closeSidebar(false);   // classes flip with the matching transform value, no jump

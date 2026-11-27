@@ -80,7 +80,7 @@ const TIERS = {
   core: ["order", "merge", "lazy", "resume", "reload", "resync", "compact", "tail",
          "net", "lang", "write", "bash", "shell", "named"],
   area: ["sep", "pin", "nav", "side", "groups", "bulk", "composer", "drawer", "windows",
-         "tables"],
+         "tables", "sel"],
   deep: ["push", "real"],
 };
 const ALL_SCENARIOS = [...TIERS.core, ...TIERS.area, ...TIERS.deep];
@@ -2951,6 +2951,413 @@ if (want("tables")) {
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   await sleep(200);
 }
+
+if (want("sel")) {
+  // ─── SELECTION: o que pode ser seleccionado, e até onde uma seleção chega ──────
+  // Reportado do telefone em 2026-11-27: «um dedo do sítio errado e de repente
+  // selecciona a página quase toda». Até essa data não havia UMA regra de user-select
+  // no repositório, por isso cada cabeçalho de bolha («pi⋯»), cada ⋯, cada «✓ 8s»,
+  // cada «Resultado:» e cada banda de aviso era texto selecionável — e um arrasto a
+  // meio caminho não parava em lado nenhum. Dois donos, aferidos como par: o CSS diz
+  // O QUE é texto (app.css inverteu: off para o chat, on para `.md`, `pre` e as
+  // caixas); app.js diz até ONDE chega uma seleção: o TURNO, nunca além.
+  // Uma seleção é aqui PLANTADA com setBaseAndExtent: um arrasto de rato sintético
+  // não produz seleção nenhuma neste Chromium headless (medido: chars 0) e o
+  // long-press do telefone não é reproduzível daqui. Plantar é exatamente o que a
+  // guarda precisa de ver. É o último cenário do tier `area` de propósito: fecha com
+  // um `fullResync()` (a porta que limpa a seleção), que limpa o chat.
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(300);
+
+  // ---- (1) o fixture e o que o CSS declara -------------------------------------- //
+  // Three turns, each with a user bubble, an assistant bubble holding a fenced code
+  // block, and a tool card with a six-line output box. The turns are what the clamp is
+  // allowed to stop at, and every box is a double-tap target.
+  const sd = await ev(`(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const NL = String.fromCharCode(10), BT = String.fromCharCode(96);
+    const before = new Set([...chat.children]);
+    for (let t = 1; t <= 3; t++) {
+      addMsgMd('user', T('who_user'), 'a pergunta da vez numero ' + t + ' tem palavras para seleccionar', 'who_user');
+      const md = 'resposta ' + t + ' com varias palavras para se seleccionar' + NL + NL +
+        BT.repeat(3) + NL + 'codigo um de ' + t + NL + 'codigo dois ' + 'y'.repeat(60) + NL + 'codigo tres de ' + t + NL + BT.repeat(3);
+      addMsgMd('assistant', 'pi', md, null);
+      renderMessage({ role: 'toolCall', id: 'sc' + t, name: 'bash',
+        arguments: { command: 'grep -n seleccao static/app.js' }, timestamp: Date.now() });
+      renderMessage({ role: 'toolResult', toolCallId: 'sc' + t, toolName: 'bash', isError: false,
+        timestamp: Date.now(), content: [{ type: 'text',
+          text: Array.from({ length: 6 }, (_, i) => 'saida ' + t + '-L' + (i + 1) + ' ' + 'zz'.repeat(6)).join(NL) }] });
+    }
+    addMsg('system', 'webpi', 'uma linha do webpi, chrome desenhado por nos');   // chrome in the chat
+    renderMessage({ role: 'compactionSummary', summary: 'um resumo de compactacao', tokensBefore: 246077,
+      timestamp: Date.now() });                                                  // the divider is chrome too
+    await wait(500);
+    const mine = [...chat.children].filter((e) => !before.has(e));
+    mine.forEach((el, i) => { el.dataset.selfix = 's' + i; });   // ours, readable by every later act
+    const card = mine.find((e) => e.classList.contains('tool'));
+    if (card && card.__openAuto) card.__openAuto();   // the AUTOMATIC door: __bulk is tested below
+    await wait(300);
+    const us = (sel) => { const e = chat.querySelector(sel); return e ? getComputedStyle(e).userSelect : 'MISSING'; };
+    const usg = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).userSelect : 'MISSING'; };
+    return {
+      mine: mine.length, users: mine.filter((e) => e.classList.contains('user')).length,
+      boxes: { tres: !!chat.querySelector('.tres'), targs: !!chat.querySelector('.targs'),
+               pre: !!chat.querySelector('.prebox > pre') },
+      css: { who: us('.msg .who'), kebab: us('.msg .kebab'), tstat: us('.msg .tstat'),
+             insep: us('.msg .insep'), outsep: us('.msg .outsep'), fade: us('.prebox .tfade'),
+             card: us('.compactCard summary'), notice: us('.msg.system, .msg.warn'),
+             front: us('.chatTop'),                   // may legitimately be absent (a loaded chat)
+             userMd: us('.msg.user .md'), asstP: us('.msg:not(.tool) .md p'),
+             code: us('.prebox > pre'), tres: us('.tres'), targs: us('.targs') },
+      // the sidebar is NOT the chat's problem: a path and a session name get copied a lot
+      side: { entry: usg('#sessionList .entry'), dir: usg('#dirList .entry'), active: usg('#activeInfo') },
+      // static: the rule must also cover the diff box, which no fixture here paints
+      cssText: (() => {
+        const t = [...document.styleSheets].map((s) => { try { return [...s.cssRules].map((r) => r.cssText).join('\\n'); } catch (e) { return ''; } }).join('\\n');
+        const m = /#chat \\.md,[^{]*\\{[^}]*user-select: text/.exec(t);
+        return { textRule: m ? m[0] : null, hasTdiff: /\\.tdiff/.test(m ? m[0] : '') };
+      })(),
+      fixture: mine.map((e) => e.className),
+    };
+  })()`, true);
+  console.log("seleção: o fixture e o que o CSS declara");
+  console.log(`  fixture: ${sd && sd.mine} filhos novos, ${sd && sd.users} utentes; caixas ${JSON.stringify(sd && sd.boxes)}`);
+  console.log(`  chrome (want none): ${JSON.stringify(sd && sd.css)}`);
+  console.log(`  barra lateral (want nao-none): ${JSON.stringify(sd && sd.side)}`);
+  console.log(`  a regra do texto declara .tdiff tambem? ${sd && sd.cssText && sd.cssText.hasTdiff} · ${JSON.stringify(sd && sd.cssText && sd.cssText.textRule)}`);
+
+  // ---- (2) o corte: uma seleção fica no turno ------------------------------------ //
+  const cl = await ev(`(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const kids = [...chat.children];
+    const txtOf = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t;
+      while ((t = w.nextNode())) { if ((t.nodeValue || '').trim().length > 10) return t; } return null; };
+    const ui = kids.map((k, i) => ({ k, i })).filter((x) => x.k.classList && x.k.classList.contains('user'));
+    const s = document.getSelection();
+    s.removeAllRanges();
+    let fires = 0; const on = () => fires++;
+    document.addEventListener('selectionchange', on);
+    const owner = (node) => { let el = node && (node.nodeType === 1 ? node : node.parentElement);
+      if (!el || !chat.contains(el)) return -1;
+      while (el.parentElement && el.parentElement !== chat) el = el.parentElement;
+      return el.parentElement === chat ? kids.indexOf(el) : -1; };
+    // A) planted ACROSS a turn: the anchor must stay, the far end must stop at the edge
+    const a = txtOf(ui[1].k), z = txtOf(ui[2].k);
+    if (!a || !z) return { err: 'no text to plant' };
+    s.setBaseAndExtent(a, 2, z, 5);
+    await wait(250);
+    const r = s.getRangeAt(0);
+    const expected = (function () { let j = ui[1].i + 1; while (j < kids.length && !(kids[j].classList && kids[j].classList.contains('user'))) j++; return j - 1; })();
+    const across = { anchorSame: s.anchorNode === a && s.anchorOffset === 2,
+                     focusIdx: owner(s.focusNode), expectedEdge: expected,
+                     fromIdx: owner(s.anchorNode), span: kids.filter((k) => r.intersectsNode(k)).length,
+                     chars: s.toString().length, fires };
+    // B) planted INSIDE one turn: the app must not touch it at all
+    const an = txtOf(ui[2].k);
+    const sameTurnBubble = kids[ui[2].i + 1];
+    const fn = txtOf(sameTurnBubble);
+    s.removeAllRanges(); await wait(120);
+    s.setBaseAndExtent(an, 1, fn, 4);
+    const f0 = { n: s.focusNode, o: s.focusOffset };
+    await wait(250);
+    const inside = { untouched: s.focusNode === f0.n && s.focusOffset === f0.o,
+                     chars: s.toString().length, focusIdx: owner(s.focusNode) };
+    // C) the whole chat at once (the «página quase toda» case): still ONE turn
+    // the first user bubble to the last word of the conversation: the «quase a página
+    // toda» case. The far end must stop at that turn's own edge — and the expected edge
+    // is computed from the structure, never guessed from a count.
+    const fu = kids.findIndex((k) => k.classList && k.classList.contains('user'));
+    const g0 = txtOf(kids[fu]);
+    let g1 = null; for (let k = kids.length - 1; k >= 0 && !g1; k--) g1 = txtOf(kids[k]);
+    if (!g0 || !g1 || fu < 0) return { err: 'no ends to plant' };
+    let e1 = fu + 1; while (e1 < kids.length && !(kids[e1].classList && kids[e1].classList.contains('user'))) e1++;
+    e1 -= 1;
+    s.removeAllRanges(); await wait(120);
+    s.setBaseAndExtent(g0, 0, g1, (g1.nodeValue || '').length);
+    await wait(250);
+    const rc = s.getRangeAt(0);
+    const whole = { span: kids.filter((k) => rc.intersectsNode(k)).length,
+                    fromIdx: owner(s.anchorNode), focusIdx: owner(s.focusNode),
+                    wantEdge: e1, turnBubbles: e1 - fu + 1,
+                    of: kids.length, chars: s.toString().length };
+    const fires2 = fires;
+    document.removeEventListener('selectionchange', on);
+    s.removeAllRanges();
+    return { across, inside, whole, fires: fires2 };
+  })()`, true);
+  const ac = (cl || {}).across || {}, ins = (cl || {}).inside || {}, wh = (cl || {}).whole || {};
+  const clampOk = !!cl && !cl.err
+    && ac.anchorSame && ac.fromIdx >= 0 && ac.focusIdx === ac.expectedEdge
+    && ac.chars > 5 && ac.fires <= 8                                   // no loop: bounded writes
+    && ins.untouched && ins.chars > 5
+    && wh.focusIdx === wh.wantEdge && wh.span === wh.turnBubbles && wh.chars > 5;
+  console.log("  o corte pelo turno (plantada à mão, porque o rato sintético não selecciona nada):");
+  console.log(`    A) de um turno para o outro: âncora no sítio ${ac.anchorSame} · fim foi para o índice ${ac.focusIdx} (queria ${ac.expectedEdge}) · âncora no índice ${ac.fromIdx} · bolhas atravessadas ${ac.span} · ${ac.chars} chars · selectionchange disparou ${ac.fires}x (queria <=8: escrever uma seleção dispara o evento, e um ciclo seria escrever para sempre)`);
+  if (!clampOk) console.log(`    DIAG: objeto do corte: ${JSON.stringify(cl)}`);
+  console.log(`    B) dentro do mesmo turno: intocada ${ins.untouched} (o par: só escrevemos quando está fora) · ${ins.chars} chars`);
+  console.log(`    C) da primeira bolha ao fim da conversa: ${wh.fromIdx} → parou no índice ${wh.focusIdx} (queria ${wh.wantEdge}, o tope do turno) · atravessa ${wh.span} bolhas (o turno tem ${wh.turnBubbles}) · ${wh.chars} chars dum total de ${wh.of} filhos`);
+
+  // ---- (3) a asa do dono: o dedo que segura a seleção não é do drawer ----------- //
+  const hg = await ev(`(async () => {
+    const s = document.getSelection();
+    s.removeAllRanges();
+    const kids = [...chat.children];
+    // A step establishes its OWN state: our fixture bubble, parked in the middle of the
+    // chat's window. «The last prose bubble inside the visible band» worked alone and
+    // returned nothing in a loaded run, where the page's scroll is wherever the previous
+    // scenario left it (measured in --scenario all, 2026-11-27).
+    const own = kids.filter((e) => e.dataset.selfix !== undefined);
+    // a real message's prose — NOT any own child with a .md p: the compaction divider
+    // renders its summary as markdown too, and it is the last child painted (details.compactCard, no .msg ancestor)
+    const md = own.filter((e) => e.classList.contains('msg') && !e.classList.contains('tool')
+                                && !e.classList.contains('system'))
+      .map((e) => e.querySelector('.md p')).filter(Boolean).pop();
+    if (!md) return { err: 'the fixture has no prose bubble of its own' };
+    const pb = md.closest('.msg');
+    if (!pb) return { err: 'no .msg ancestor', md: md.tagName + '|' + md.textContent.slice(0, 20),
+                      chain: (() => { let e = md, out = []; while (e && out.length < 6) { out.push(e.tagName + '.' + String(e.className).slice(0, 22)); e = e.parentElement; } return out; })(),
+                      ownCls: own.map((e) => e.className) };
+    const w = document.createTreeWalker(md, NodeFilter.SHOW_TEXT);
+    let t = null; while ((t = w.nextNode())) { if ((t.nodeValue || '').length > 14) break; }
+    if (!t) return { err: 'no text in that bubble' };
+    const r = document.createRange();
+    r.setStart(t, 0); r.setEnd(t, Math.min(t.nodeValue.length - 1, 12));
+    // Establish the position the taps are measured at, then RE-ASSERT it: the app owns
+    // the scroll (stickBottom pins the tail) and one write is not enough in a loaded run
+    // — a single scrollTop lands and the page lands it back. The measurement is the
+    // plant's OWN rect, not the bubble's box (a bubble taller than the window can never
+    // be «inside» it).
+    let held = null;
+    for (let i = 0; i < 6; i++) {
+      s.removeAllRanges(); s.addRange(r);
+      const cW = chat.getBoundingClientRect(), rs = r.getClientRects();
+      const top = rs.length ? rs[0].top : NaN;
+      if (isFinite(top) && top >= cW.top + 4 && top < cW.top + cW.height - 40) {
+        held = { tries: i, lineTop: Math.round(top), cTop: Math.round(cW.top), cH: Math.round(cW.height) };
+        break;
+      }
+      chat.scrollTop += (rs.length ? rs[0].top : pb.getBoundingClientRect().top) - (cW.top + 60);
+      await new Promise((rr) => setTimeout(rr, 130));
+    }
+    s.removeAllRanges(); s.addRange(r);
+    if (!held) {
+      const rs = r.getClientRects(), cW = chat.getBoundingClientRect();
+      return { err: 'the plant never landed inside the chat window',
+               firstRect: rs.length ? [Math.round(rs[0].top), Math.round(rs[0].bottom)] : 'no rect',
+               chatBox: [Math.round(cW.top), Math.round(cW.height)],
+               stick: (typeof stickBottom === 'undefined' ? 'no such global' : stickBottom) };
+    }
+    const rects = s.getRangeAt(0).getClientRects();
+    const last = rects[rects.length - 1];
+    const box = chat.getBoundingClientRect();
+    return { near: { x: Math.round(last.left + 6), y: Math.round(last.top + last.height / 2) },
+             far: { x: Math.round(box.left + 6), y: Math.round(box.top + 60) },
+             held, selChars: s.toString().length, open: sbEl.classList.contains('open') };
+  })()`, true);
+  let gesture = { err: 'no selection to hold' };
+  if (hg && hg.near) {
+    const drag = async (from) => {
+      await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from.x, y: from.y, id: 91 }] });
+      for (let i = 1; i <= 6; i++)
+        await cdp("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + i * 26, y: from.y, id: 91 }] });
+      await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await sleep(420);
+      return ev(`(() => ({ open: sbEl.classList.contains('open'),
+        tf: sbEl.style.transform, sel: (document.getSelection().toString() || '').length }))()`, true);
+    };
+    const onHandle = await drag(hg.near);
+    const farAway = await drag(hg.far);
+    await ev(`(() => { if (sbEl.classList.contains('open')) closeSidebar(false); return sbEl.classList.contains('open'); })()`);
+    await sleep(300);
+    gesture = { onHandle, farAway, wasOpen: hg.open, selChars: hg.selChars };
+  }
+  const gh = (gesture.onHandle) || {}, gf = (gesture.farAway) || {};
+  const handleOk = !gesture.err && gh.open === false && gh.sel > 5          // the finger stayed with the handle
+    && gf.open === true && gf.sel === 0;                                    // elsewhere: the drawer wins AND the stale selection goes
+  console.log("  quem é dono do dedo: a asa da seleção vs o drawer");
+  console.log(`    seleção plantada para o gesto: ${hg && hg.selChars} chars · ponto junto à asa ${JSON.stringify(hg && hg.near)} · ponto longe ${JSON.stringify(hg && hg.far)} · plantada á 1ª linha em ${JSON.stringify(hg && hg.held)}${(hg && hg.near === undefined) ? ' · o acto devolveu: ' + JSON.stringify(hg) : ''}`);
+  console.log(`    arrasto a começar NA asa (seleção de ${gesture.selChars} chars): aberto ${gh.open} · seleção ainda com ${gh.sel} chars · transform ${JSON.stringify(gh.tf)}`);
+  console.log(`    arrasto a começar longe da seleção: aberto ${gf.open} (queria true) · seleção depois do gesto: ${gf.sel} chars (queria 0: o painel levou o dedo)`);
+
+  // ---- (4) dois toques = UMA linha de uma caixa ------------------------------- //
+  // The box is scrolled into view first: the fixture's FIRST turn sits above the
+  // viewport (the chat auto-scrolled), and a point at y = -149 hits `HTML` — the door
+  // was fine, the probe was tapping nothing (measured 2026-11-27: pointerup with
+  // pointerType touch DID arrive, on HTML).
+  const LINE_INFO = `(async (bx, idx) => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    bx.scrollIntoView({ block: 'center' }); await wait(250);
+    const txt = bx.textContent;
+    let at = 0;
+    for (let i = 0; i < idx; i++) { const n = txt.indexOf('\\n', at); if (n < 0) return null; at = n + 1; }
+    let end = txt.indexOf('\\n', at); if (end < 0) end = txt.length;
+    const w = document.createTreeWalker(bx, NodeFilter.SHOW_TEXT);
+    let n, seen = 0, sn = null, so = 0, en = null, eo = 0;
+    while ((n = w.nextNode())) {
+      const len = (n.nodeValue || '').length;
+      if (sn === null && seen + len >= at) { sn = n; so = at - seen; }
+      if (seen + len >= end) { en = n; eo = end - seen; break; }
+      seen += len;
+    }
+    if (!sn || !en) return null;
+    const r = document.createRange(); r.setStart(sn, so); r.setEnd(en, eo);
+    const b = r.getBoundingClientRect();
+    if (b.width < 4 || b.height < 4) return null;
+    const p = { x: Math.round(b.left + 6), y: Math.round(b.top + b.height / 2), want: txt.slice(at, end) };
+    const hit = document.elementFromPoint(p.x, p.y);
+    if (!hit || hit.closest('.tres, .targs, .tdiff, .prebox > pre') !== bx) return { offscreen: [p.x, p.y] };
+    return p;
+  })`;
+  const prepA = await ev(`(async () => {
+    const box = [...chat.querySelectorAll('.tres')].pop();
+    if (!box) return { err: 'no output box' };
+    // establish the position the taps will be measured at (a loaded run may have this box
+    // under the composer or above the window — the point then hits the wrong element)
+    document.getSelection().removeAllRanges();
+    // park the box in the window and RE-ASSERT it (one write lands, the app may land it back)
+    let p1 = null;
+    for (let i = 0; i < 4; i++) {
+      p1 = await (${LINE_INFO})(box, 2);
+      if (p1 && !p1.offscreen) break;
+      const cW = chat.getBoundingClientRect();
+      chat.scrollTop -= (box.getBoundingClientRect().top + box.offsetHeight / 2) - (cW.top + cW.height / 2);
+      await new Promise((rr) => setTimeout(rr, 140));
+    }
+    return { p1, boxLen: box.textContent.length, boxLines: box.textContent.split('\\n').length };
+  })()`, true);
+  let dbl = { err: (prepA || {}).err || ((prepA || {}).p1 && prepA.p1.offscreen ? 'tap point off the box' : 'no points') };
+  const tap = async (p) => {
+    await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: p.x, y: p.y, id: 5 }] });
+    await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const selNow = () => ev(`(() => {
+    const s = document.getSelection(), r = s.rangeCount ? s.getRangeAt(0) : null;
+    const bx = [...document.querySelectorAll('.tres')].pop(), pr = [...document.querySelectorAll('.prebox > pre')].pop();
+    return { chars: s.toString().length, text: s.toString(),
+             inTres: !!(r && bx && bx.contains(r.startContainer)),
+             inPre: !!(r && pr && pr.contains(r.startContainer)) }; })()`, true);
+  if (prepA && prepA.p1 && !prepA.p1.offscreen) {
+    await tap(prepA.p1); await sleep(420);                    // ONE tap: nothing selected
+    const single = await selNow();
+    await tap(prepA.p1); await sleep(120); await tap(prepA.p1); await sleep(340);
+    const onTres = await selNow();
+    const prepB = await ev(`(async () => {
+      const pre = [...chat.querySelectorAll('.prebox > pre')].pop();
+      if (!pre) return { err: 'no code block' };
+      document.getSelection().removeAllRanges();
+      let p2 = null;
+      for (let i = 0; i < 4; i++) {
+        p2 = await (${LINE_INFO})(pre, 1);
+        if (p2 && !p2.offscreen) break;
+        const cW = chat.getBoundingClientRect();
+        chat.scrollTop -= (pre.getBoundingClientRect().top + pre.offsetHeight / 2) - (cW.top + cW.height / 2);
+        await new Promise((rr) => setTimeout(rr, 140));
+      }
+      return { p2 };
+    })()`, true);
+    let onPre = { err: (prepB || {}).err || 'no point' };
+    if (prepB && prepB.p2 && !prepB.p2.offscreen) {
+      await tap(prepB.p2); await sleep(120); await tap(prepB.p2); await sleep(340);
+      onPre = await selNow();
+    }
+    dbl = { single, onTres, onPre, want1: prepA.p1.want, want2: (prepB && prepB.p2) ? prepB.p2.want : null,
+            boxLen: prepA.boxLen, lines: prepA.boxLines };
+  }
+  const lineOk = !dbl.err && !!dbl.single && dbl.single.chars === 0
+    && !!dbl.onTres && dbl.onTres.text === dbl.want1 && dbl.onTres.inTres
+    && dbl.onTres.chars < dbl.boxLen - 5                   // one line, not the box
+    && !!dbl.onPre && dbl.onPre.text === dbl.want2 && dbl.onPre.inPre;
+  console.log("  dois toques dentro de uma caixa:");
+  console.log(`    um toque: ${dbl.single ? dbl.single.chars + ' chars seleccionados' : dbl.err} (queria 0: a porta é o DOIS toques)`);
+  console.log(`    na caixa de output: ${JSON.stringify((dbl.onTres || {}).text)} queria ${JSON.stringify(dbl.want1)} · dentro da caixa ${dbl.onTres && dbl.onTres.inTres} · ${dbl.onTres && dbl.onTres.chars} chars duma caixa de ${dbl.boxLen} (${dbl.lines} linhas)`);
+  console.log(`    no bloco de código markdown: ${JSON.stringify((dbl.onPre || {}).text)} queria ${JSON.stringify(dbl.want2)} · dentro do pre ${dbl.onPre && dbl.onPre.inPre}`);
+
+  // ---- (5) as portas que a limpam --------------------------------------------- //
+  // The bulk door repaints the box the selection lives in (the range would point at
+  // detached text nodes), and a redraw may wipe the bubbles it points into. NOT the
+  // plain page scroll: select → scroll → copy is a real flow, and with the turn cap a
+  // selection that survives a scroll is still bounded by one turn.
+  const dr = await ev(`(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const openBox = () => [...chat.querySelectorAll('.tres')].filter((b) => {
+      const d = b.closest('details'); return d && d.open && b.getBoundingClientRect().height > 10; }).pop();
+    let box = openBox();
+    if (!box) { const card0 = [...chat.querySelectorAll('.msg.tool')].pop();
+      if (card0 && card0.__openAuto) card0.__openAuto();
+      await wait(300); box = openBox(); }
+    const card = box && box.closest('.msg');
+    if (!box || !card) return { err: 'no open box for the doors' };
+    const s = document.getSelection();
+    const tn = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t;
+      while ((t = w.nextNode())) { if ((t.nodeValue || '').length > 5) return t; } return null; };
+    const b0 = tn(box), b1 = [...box.querySelectorAll('*')].map(tn).filter(Boolean).pop() || b0;
+    s.removeAllRanges(); s.setBaseAndExtent(b0, 0, b1, b1.nodeValue.length);
+    const before = s.toString().length;
+    const at = { conn: box.isConnected, h: box.offsetHeight, kids: box.childNodes.length,
+                 txt: box.textContent.length, rc: s.rangeCount, coll: s.isCollapsed,
+                 anc: s.anchorNode && s.anchorNode.nodeName, chars: before,
+                 detOpen: (() => { const d = box.closest('details'); return d ? d.open : 'no-details'; })() };
+    card.__bulk(true);                                     // the human door on a bubble
+    await wait(200);
+    const afterBulk = { rangeCount: document.getSelection().rangeCount,
+                        chars: document.getSelection().toString().length };
+    const A = { get_messages: () => ({ messages: [{ role: 'user', content: [{ type: 'text',
+                     text: 'a historia que a rede repos' }], timestamp: Date.now() }] }),
+      get_state: () => ({ model: { id: 'x', input: [] }, thinkingLevel: 'off', isStreaming: false, isCompacting: false }),
+      get_available_thinking_levels: () => ({ levels: ['off'] }), get_available_models: () => ({ models: [] }),
+      get_commands: () => ({ commands: [] }), get_session_stats: () => ({ tokens: {}, contextUsage: {} }),
+      get_entries: () => ({ entries: [], leafId: null }) };
+    const real = window.postCommand;
+    window.postCommand = (cmd, cb) => A[cmd.type] ? cb({ type: 'response', success: true, data: A[cmd.type]() }) : real(cmd, cb);
+    const b2 = openBox() || box;
+    const c0 = tn(b2), c1 = [...b2.querySelectorAll('*')].map(tn).filter(Boolean).pop() || c0;
+    s.removeAllRanges(); s.setBaseAndExtent(c0, 0, c1, c1.nodeValue.length);
+    const planted = s.toString().length;
+    fullResync();
+    await wait(700);
+    window.postCommand = real;
+    return { at, before, afterBulk, planted,
+             afterSync: { rangeCount: document.getSelection().rangeCount,
+                          chars: document.getSelection().toString().length,
+                          bubbles: chat.querySelectorAll('.msg').length } };
+  })()`, true);
+  const db = (dr || {}).afterBulk || {}, ds = (dr || {}).afterSync || {};
+  const doorOk = !!dr && !dr.err && dr.before > 5
+    && (db.rangeCount === 0 || db.chars === 0)
+    && dr.planted > 5 && (ds.rangeCount === 0 || ds.chars === 0)
+    && ds.bubbles >= 1;                        // the redraw DID happen: the door is not a no-op
+  console.log("  as portas que a limpam:");
+  console.log(`    seleção dentro duma caixa: ${dr && dr.before} chars → depois de __bulk: rangeCount ${db.rangeCount}, ${db.chars} chars (queria 0)`);
+  console.log(`    seleção plantada outra vez: ${dr && dr.planted} chars → depois de fullResync: rangeCount ${ds.rangeCount}, ${ds.chars} chars, ${ds.bubbles} bolhas pintadas (queria 0/0 e 1: a porta nao e um no-op)`);
+
+  const css = (sd || {}).css || {}, side = (sd || {}).side || {};
+  const chromeVals = { who: css.who, kebab: css.kebab, tstat: css.tstat, insep: css.insep,
+                       outsep: css.outsep, fade: css.fade, card: css.card, front: css.front };
+  const cssOk = !!sd && ['who', 'kebab', 'tstat', 'insep', 'outsep', 'fade', 'card'].every((k) => chromeVals[k] === 'none')
+    && css.notice === 'none'                       // a webpi notice is chrome, not text
+    // (no session rows exist in this sandbox: the sidebar half rests on the directory
+    // row and #activeInfo, both of which always exist; a session row is the same class)
+    && css.userMd === 'text' && css.asstP === 'text' && css.code === 'text'
+    && css.tres === 'text' && css.targs === 'text'
+    && side.entry !== 'none' && side.dir !== 'none' && side.active !== 'none'
+    && !!((sd.cssText || {}).hasTdiff)
+    && !!(sd.boxes && sd.boxes.tres && sd.boxes.targs && sd.boxes.pre);
+  const cssTerms = { chromeAll: Object.values(chromeVals).every((v) => v === 'none'),
+                     notice: !css.notice || css.notice === 'none', userMd: css.userMd, asstP: css.asstP,
+                     code: css.code, tres: css.tres, targs: css.targs, sideEntry: side.entry,
+                     sideDir: side.dir, sideActive: side.active, tdiff: !!((sd.cssText || {}).hasTdiff),
+                     boxes: !!(sd.boxes && sd.boxes.tres && sd.boxes.targs && sd.boxes.pre) };
+  console.log(`    DIAG: termos de css: ${JSON.stringify(cssTerms)} · termos das portas: ${JSON.stringify(dr)}`);
+  console.log(`  flags: css=${cssOk} corte=${clampOk} asa=${handleOk} linha=${lineOk} portas=${doorOk} ` +
+              `(todos want true) · chrome lido: ${JSON.stringify(chromeVals)}`);
+  console.log(`  ${cssOk && clampOk && handleOk && lineOk && doorOk
+    ? "OK — o chrome não é texto, uma seleção nunca sai do seu turno, a asa fica com o dedo, dois toques dão uma linha e os gestos/redesenho limpam-na"
+    : "PROBLEM — algum dos cinco (ver flags acima)"}`);
+
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(200);
+}
+
 
 if (want("composer")) {
   // the field is ONE frame that visually holds both buttons on its last row,
