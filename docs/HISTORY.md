@@ -4873,3 +4873,68 @@ Duas notas de honestidade: primeiro, defendi um desenho que estava errado com n�
 certos («a linha ocupa tudo; o buraco é a faixa reservada») — a objeção do utilizador é
 que encontrou o erro, não a minha sonda. Segundo, citei nesta linha duas vezes valores que
 não tinha medido naquele momento; o remédio foi ir medi-los, e é o que está acima.
+
+## 2026-11-27 — alinhar o painel só quando os Diretórios não cabem na janela
+
+O pedido de 2026-11-26 («ao mudar de directório, alinhar o sidebar pelo título
+«Diretórios») recebeu um recorte: «apenas fazer scroll se a parte dos directórios não
+couber toda verticalmente na janela. Se couber, deixar o scroll quieto e sossegado», com
+duas notas que vieram antes do código: o cálculo tem de ser feito **depois** de carregar o
+directório novo («só aí se sabe o tamanho»), e a altura que conta é a do `div` em pixeis
+pintados, não `nº de directórios × altura da linha` — «se apenas forem visíveis 5 mas
+existirem 20, a altura deve reflectir os 5 visíveis, não os 20» (no desktop a lista traz
+barra autónoma).
+
+**O que a medição mostrou (a 390×700, painel = `aside` inteiro, janela 700px):**
+
+```
+secção «Diretórios» com 21 fileiras listadas (aa_cheia): 912px  > 700 → não cabe → alinha
+secção com 5 fileiras (pasta_0):                         340px ≤ 700 → cabe → fica quieto
+a MESMA aa_cheia a 1200×900 (lista capped a 26vh):       393px ≤ 847 → cabe → fica quieto
+```
+
+Geometria retirada destes números: linha ≈36px, secção sem linhas ≈160px → a pontos de
+cruzamento a 700px de janela são ~16 fileiras. É por isso que os *fixtures* do `side`
+foram dimensionados (20 filhos onde tem de não caber, 4 onde tem de caber) e não o
+contrário: sem tamanhos conhecidos, a bandeira «cabe/não cabe» fica a depender do acaso
+de quantas pastas o sandbox tem.
+
+A nota do utilizador sobre o desktop é a que faz o `getBoundingClientRect()` ser o único
+modo honesto de medir: uma lista capped a 26vh **pinta** a altura visível (234px), e é
+essa a altura que a decisão precisa — o `scrollHeight` do `div` (os 20 directórios todos)
+daria 750px e faria o desktop alinhar sempre, outra vez. Assim, a largo o painel
+praticamente nunca se mexe: a janela é alta e as listas têm barra própria.
+
+**As três guardas novas, cada metade com dona** (`side`):
+
+- `alignOk` — pediu-se-lhe a metade que faltava: `atGo.fits === false` e
+  `afterTap.fits === false`, ou seja, a aterragem alinhada foi medida num instante em que
+  alinhar **era** obrigatório (antes bastava «colado no topo», o que também é verdade
+  quando a aplicação não tinha nada para alinhar);
+- `quietOk` — a pasta que cabe: painel estacionado a 0, o título a 356px abaixo do topo,
+  e depois do «Ir» → `st` continua 0, o título continua a 356px. Não-vácuo por três
+  termos: `max = 458px` (havia para onde ir), o título continua longe do topo (a
+  aplicação teria colado lá), e é a mesma porta (o «Ir») que alinhou no passo anterior;
+- `wideQuietOk` — a mesma pasta de 20 filhos ao nível largo: 21 fileiras no `#dirList`,
+  secção pintada 393px contra uma janela de 847px → cabe → o scroll não se mexe (0→0, com
+  365px de scroll disponível). Esta é a frase do pedido toda ela.
+
+**A mutação que prova as duas metades novas** (M-G, `if (false && …)` na cláusula «cabe»,
+reposta com `git checkout --` e `git diff` vazio a prová-lo): `quietOk=false`
+(«painel 0px → 323px, título a 33px») e `wideQuietOk=false`, com `alignOk=true` — exacto:
+tirar a regra não estraga o alinhar, só deixa de perguntar se valia a pena. Correu a
+metade errada primeiro: escrevi `&& false` no FIM da condição e o `||`/`&&` do resto
+anulava a mutação (silenciosa, verde); a mutação tinha de desligar a cláusula inteira.
+
+**O `favs` caiu 11 bandeiras de 12, e a culpa foi do *helper* do cenário, não da
+aplicação.** `tapEl`/`tapRow` traziam a linha para cima com `revealDirPanel()`; no
+momento em que essa porta passou a poder não fazer nada (uma favorita vazia cabe toda), o
+parque não alinhava, o toque ia ter a y=43 — dentro do círculo do ✕ da gaveta, que ganha
+sempre — e a gaveta fechava-se. Estacionar o painel passou a ser trabalho do cenário
+(`parkFor`: alinhar e depois empurrar para baixo até o controlo começar abaixo do fundo do
+✕, os mesmos dois gestos, escritos onde são necessários) e imprime o que fez. A lição vai
+na regra do harness: um *helper* que alinha não pode chamar a porta que o passo vai testar.
+
+**Custos:** `side` 24→26 s (uma navegação e um parque por nível), `favs` mantém-se 25–26 s
+(só o *fixture* cresceu: 6→20 filhos, para que a metade «alinha» continue a ter de
+alinhar), `all` re-medido **294 s, 28/28 verde** — a mesma banda de antes.

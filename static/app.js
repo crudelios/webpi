@@ -898,7 +898,7 @@ function friendlyBrowseError(err) {
 // line the directory panel up with the top edge of the panel (its own scroller is
 // the aside, in both tiers: on the phone the drawer IS the aside).
 // It lines up ONLY when there is something to gain from it: the whole directories
-// section is taller than the panel's own window (asked 2026-11-29: «apenas fazer scroll
+// section is taller than the panel's own window (asked 2026-11-27: «apenas fazer scroll
 // se a parte dos directórios não couber toda verticalmente na janela. Se couber, deixar
 // o scroll quieto e sossegado»). Aligning a section that fits in the window only moves
 // the reader's scroll for a fact they could already read without scrolling.
@@ -909,7 +909,7 @@ function revealDirPanel() {
   if (box.height === 0) return;          // the group is shut: nothing to line up
   // The height that counts is the section's PAINTED box, never «rows × row height»:
   // at the wide tier #dirList is capped at 26vh and owns its own scrollbar, so 20
-  // folders paint as ~5 rows and the section fits (the user's own example, 2026-11-29:
+  // folders paint as ~5 rows and the section fits (the user's own example, 2026-11-27:
   // «se apenas forem visíveis 5 directórios mas existirem 20, a altura deve reflectir os
   // 5 visíveis»). getBoundingClientRect() IS that number — a capped list's box is its
   // visible height, not its scrollHeight. And it is read here, after browse() has

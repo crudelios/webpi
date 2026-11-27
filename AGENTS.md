@@ -153,7 +153,7 @@ not a promise:
 | tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
-| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 24 · favs 26 · net 25 | 16–26 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel (a PAIR: the caption lined up and the path row out from under the drawer's ✕) and the ✕ winning a real press wherever it passes · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), a favourite navigates, an ✕ removes the star not the folder, and none means no caption |
+| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 26 · favs 26 · net 25 | 16–26 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands on — a PAIR at BOTH tiers: a dirs section taller than the panel's window lines the «Diretórios» head up, one that fits leaves the scroll exactly where it was (the painted box, not rows × row-height) — plus the ✕ winning a real press wherever it passes · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), a favourite navigates, an ✕ removes the star not the folder, and none means no caption |
 | push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu · the reader's favourite folders: the list is the SERVER's (a real reload re-adopts it from config.json), the star is the folder you are IN, a favourite navigates AND lines the panel up, an ✕ removes the star and never the folder, and with none there is no caption |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
@@ -183,7 +183,9 @@ not a promise:
   page and really taps the drawer; `all` 270→291 s, 27→28 guards, later 294 s; the `side` fixture grew the
   same day and re-measured at the same 22 s; `favs` grew its row-geometry probe the next day,
   24→26 s, and `side` 22→24 s when the ✕ stack-and-tap probes joined it the same day; `all`
-  re-measured at 294 s, still 28 guards):
+  re-measured at 294 s, still 28 guards), and when `side` grew the «fits / does not fit» pair
+  (2026-11-27: 24→26 s — two extra navigations and parks, one per tier; `all` re-measured at
+  the same 294 s, still 28 guards, 28/28 green):
   **`core` = 93 s (14 guards), `all` = 294 s (28 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
@@ -697,14 +699,27 @@ page asks: `GET /api/live_turn`.
 
 ### Chrome: sidebar, header, menus, composer
 
-- **A folder change lands at the top of the panel**: `revealDirPanel()` lines the
-  «Diretórios» head up with the top edge of the `aside` (its scroller in both tiers), and
-  only through the three doors that ARE a navigation — `browse(path, true)`: a folder row,
-  «Ir»/Enter, a folder just created. A redraw of the SAME folder (boot, every `/api/status`)
-  must leave the reader's scroll where it was; the alignment runs *after* `await
-  loadSessions()`, because the sessions list sits ABOVE the directory section and repainting
-  it moves the head being lined up. At the wide tier the aside can run out of scroll first
-  (its lists carry their own 26vh caps) — «as high as it can go» is the honest verdict there.
+- **A folder change lands at the top of the panel — only when the section does not fit**:
+  `revealDirPanel()` lines the «Diretórios» head up with the top edge of the `aside` (its
+  scroller in both tiers), and only through the three doors that ARE a navigation —
+  `browse(path, true)`: a folder row, «Ir»/Enter, a folder just created. A redraw of the SAME
+  folder (boot, every `/api/status`) must leave the reader's scroll where it was; the
+  alignment runs *after* `await loadSessions()`, because the sessions list sits ABOVE the
+  directory section and repainting it moves the head being lined up — and the height below is
+  only known after that same repaint.
+  Then it asks whether lining up gains anything: the directories **section** is measured by its
+  PAINTED box (`getBoundingClientRect()`, never «rows × row-height»), and if that box fits the
+  aside's `clientHeight` the scroll is not touched at all (the user, 2026-11-27: «apenas fazer
+  scroll se a parte dos directórios não couber toda verticalmente na janela. Se couber, deixar o
+  scroll quieto e sossegado»; and «a altura deve reflectir os 5 directórios visíveis, não os 20»).
+  At the wide tier `#dirList`/`#sessionList` carry their own 26vh bars, so a 20-folder section
+  paints ~393px inside an 847px window and the panel stays put; on the phone the same folder
+  paints ~912px over a 700px window and must align. Every navigation door lives INSIDE that
+  section (a folder row, the path input + «Ir», the star, a favourite row, «Nova pasta»), so at
+  the instant a navigation happens the section is already on the screen — there is no reachable
+  «it fits but it is off-screen» state to chase. `side` guards the PAIR in both tiers
+  (`alignOk` requires `fits === false`; `quietOk` and `wideQuietOk` require the head still far
+  below the edge and `max > 0`, so a clamp can never read as a choice).
   The drawer's ✕ (`#closeMenu`) is `position: fixed` and rides OVER the panel's content, and
   its press beating whatever is under it is the whole rule (the user, 2026-11-27: «todo o
   conteúdo do sidebar pode ficar à largura total, a única exigência é que um press no X tenha
@@ -1291,6 +1306,12 @@ any raw key, or any word of pi's that moved.
   (`elementsFromPoint` at the ✕'s centre names what is under it: the ✕ is always first, so the
   guard has to ask what is SECOND). A guard for an overlay measures the stack at the positions the
   overlay can reach, and then lands a REAL tap there — a stack read alone does not prove a press.
+- **A helper that lines the panel up must not call the app's own door when that door is what the
+  step is about to test.** `favs` brought a row into view with `revealDirPanel()`; the moment that
+  door was allowed to no-op («it fits, hands off»), the park did nothing, the tap landed inside the
+  drawer's ✕ circle at y=43, and 11 of 12 flags went false about an app that had done nothing wrong
+  (2026-11-27). A tap helper now parks the panel itself (align, then push DOWN clear of the ✕ — the
+  same two moves, written where they are needed) and prints what it did.
 - **A CSS comment that describes layout is not evidence.** The rule above the favourite rows said
   «the path on ONE line» while the cascade made it two (`.entry.fav` was a block and `.nm` inherits
   `display: block` from the session rows). I answered the user's «não era suposto…?» from that comment

@@ -5281,7 +5281,7 @@ if (want("side")) {
   console.log(`                                                            : ${line(200, cost.big)}`);
   // ---- where you navigated TO is where you land (asked 2026-11-26: «ao mudar de
   // pasta, alinhar o scroll de modo ao título «Diretórios» ficar no cimo»; refined
-  // 2026-11-29: «apenas fazer scroll se a parte dos directórios não couber toda
+  // 2026-11-27: «apenas fazer scroll se a parte dos directórios não couber toda
   // verticalmente na janela. Se couber, deixar o scroll quieto e sossegado») ----
   // The rule is a PAIR now, and BOTH halves are asserted, in both tiers:
   //   the directories section TALLER than the panel's window → the head lands at the edge;
@@ -5475,7 +5475,7 @@ if (want("side")) {
     && atGo.head >= -2 && atGo.head <= 70 && atGo.clearX && atGo.fits === false
     && afterTap.head >= -2 && afterTap.head <= 70 && afterTap.clearX && afterTap.fits === false
     && afterTap.st > atTop.st && afterTap.inView >= 3 && /\.\./.test(afterTap.first || '');
-  // the OTHER half of the pair (asked 2026-11-29): when the whole directories section fits
+  // the OTHER half of the pair (asked 2026-11-27): when the whole directories section fits
   // the panel's window, the scroll is left where the reader had it. Non-vacuous by three
   // terms: the panel HAS scroll room (max > 0, so the align COULD have moved), the head is
   // still far below the edge (the align would have put it at 0), and it is the SAME door
@@ -5505,7 +5505,7 @@ if (want("side")) {
   console.log(`  prioridade do ✕: pilha com o ✕ em primeiro nas 3 posições ${stackOk}; ${pressNote} (want fechou=true, navegou=false) → pressOk=${pressOk}; linha à largura total do section: ${fillOk}`);
   console.log(`  redesenhar A MESMA pasta: painel deixado em ${parked}px → ${redrawn.st}px (want igual e parked ≠ ${afterTap.st}; boot e /api/status chamam browse() sem navegação do utilizador)`);
   // the SAME pair in the other tier, and this is exactly the case the user named
-  // (2026-11-29): «em desktop a lista fica com uma scrollbar autónoma, por isso o que se
+  // (2026-11-27): «em desktop a lista fica com uma scrollbar autónoma, por isso o que se
   // considera não é nº de directórios × altura da linha, mas a altura em pixeis do div —
   // se só forem visíveis 5 mas existirem 20, a altura deve reflectir os 5 visíveis». The
   // SAME folder aa_cheia (20 children) is 912px tall on the phone and ~400px here, because
@@ -7465,7 +7465,7 @@ if (want("favs")) {
   const A = path.join(FD, 'alfa'), B = path.join(FD, 'bravo'), GONE = path.join(FD, 'sumiu');
   for (const d of [A, B, GONE]) mkdirSync(d, { recursive: true });
   // A gets 20 children, not 6: the alignment guard below asserts the «does not fit» half
-  // of the pair (2026-11-29), and at 390x700 the crossing point is ~16 rows (row ≈36px,
+  // of the pair (2026-11-27), and at 390x700 the crossing point is ~16 rows (row ≈36px,
   // section without rows ≈160px). The «fits, so the scroll stays put» half is measured by
   // `side` in both tiers; here it would only re-run the same probe on another fixture.
   for (let i = 0; i < 20; i++) mkdirSync(path.join(A, 'sub_' + i), { recursive: true });
