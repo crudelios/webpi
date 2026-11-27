@@ -4746,3 +4746,55 @@ corrida veio `pinOk=false`, `rollEnds=false`, `motionOk=false`, com `fechada non
 impresso. O `grow` planta um filho **dentro** da caixa, por isso um pino de altura não a
 deixa crescer: a alegação do pino já tinha dono desde antes. O que não tinha dono era a
 outra metade, a do *scroll*.
+
+## 2026-11-27 — «não era suposto a estrela ficar na mesma linha?» era, e não estava
+
+A pergunta do utilizador, com uma fotografia em que a primeira linha das favoritas
+parecia não ter nada: **«Não era suposto a estrela ficar na mesma linha dos
+directórios?»** A minha resposta anterior, dita *sem medir* e apoiada só no comentário
+do CSS («the path on ONE line»), tinha sido «está na mesma linha, é deliberado».
+Estava errado; fica escrito aqui como ficou errado.
+
+O que a sonda nova (`lineGeo`, a pedir `getBoundingClientRect()` dos três elementos de
+`#favList .entry.fav`) mostrou na gaveta a 390 px, **antes** do reparo:
+
+```
+rowDisplay block · rowH 56 · estrela t102–122 (centro y 112) · caminho t125–143 (centro y 134)
+✕ centro y 123 · sameLine false
+```
+
+Ou seja: a estrela sozinha numa linha e o caminho na linha de baixo — que é exatamente
+o que a fotografia mostrava («linha vazia»: a estrela em cima, o texto abaixo do recorte).
+O comentário dizia uma coisa e a cascata outra: `.entry.fav` era um **bloco** e
+`<div class="nm">` herda `display: block` de `.entry .nm` (as linhas de sessão), que é o
+que faz um elemento de linha cair para a linha seguinte. A ellipsis (`text-overflow`,
+herdada de `.entry .nm`) nunca chegava a morder, porque a caixa do caminho era *mais
+larga* do que a linha, não mais estreita.
+
+O reparo é o de sempre nestas situações: **um flex row** (`display: flex;
+align-items: center; gap: 6px`), marcador `flex: none` (centrado no eixo da linha, não na
+baseline — a mesma lição do menu ⋯), caminho `flex: 1; min-width: 0` (a mesma minimum que
+o input da linha do caminho precisou). Medido depois: `rowH 34`, estrela/caminho/✕ com os
+três centros em **y 112**, `sameLine true` nos três níveis (390, 320, 1200).
+
+**A mutação que prova que a bandeira morde (MCSS):** tirar a regra do flex e deixar
+outra vez o bloco → `rowDisplay block`, `rowH 59`, estrela t106–126, caminho t128–146,
+`sameLine false`, `mesmaLinha=false`, cenário `PROBLEM`. Reposta com `cp` e `cmp`
+(byte-clean). Sem esta bandeira, o cenário das favoritas tinha 11 flags todas verdadeiras
+com a linha partida ao meio — `geomOk` media a *linha do caminho* (input, «Ir», ✕), nunca
+as linhas da lista.
+
+Duas coisas que este bug também mostrou, e que valem mais do que o reparo:
+
+- **Um comentário de CSS que descreve geometria não é prova.** Estava escrito «the path on
+  ONE line» acima da regra que a partia em duas. A prova é um par de rects por nível — foi
+  isso que passou a ser `mesmaLinha`.
+- **A sonda que lê a geometria tem de a ler enquanto o alvo existe.** Tirada depois dos
+  passos do ✕, a leitura do nível estreito devolvia `null` (a lista já estava vazia) e um
+  `null` numa bandeira lê-se como «a aplicação partiu», não como «a sonda foi tarde». As
+  três leituras (390 / 320 / 1200) passam agora *seguidas*, com a lista ainda a ter linha.
+
+Custo: `favs` 24→25 s; `all` re-medido a 291 s (28 bandeiras). Uma corrida carregada do
+`all` voltou a vermelho no termo do pico do `groups` (`peakA=91` contra a tolerância de 81
+— a fragilidade já escrita acima); o `groups` sozinho ficou verde três vezes seguidas
+(`peakA=63`), e nada neste diff toca o rolamento da barra lateral.

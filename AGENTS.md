@@ -61,6 +61,7 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 |---|---|---|
 | words, tooltips, i18n values, colours, padding, one number in a token, an existing rule moved between two rules | `node -e "new Function(require('fs').readFileSync('static/app.js','utf8'))"`; plus `node tools/check_i18n.mjs` if strings changed | < 2 min |
 | the layout, geometry or gestures of **one** region (chat, composer, drawer, sidebar, nav popup, kebab) | that region's scenario, one run | 6–38 s |
+| a **rule of CSS geometry inside one component** (a row's box model, a band's width, a token in one selector) | the component's scenario; a CSS geometry claim needs `getBoundingClientRect()` at the tiers the claim covers, not a `getComputedStyle` string | 22–42 s |
 | `static/vendor/**` (a library bump) | `python3 tools/vendorcheck.py` (provenance of what we ship, ~0.1 s); for marked also `tools/markdiff.mjs` then `tools/markshot.mjs`; `--scenario net` **only if the file name changed** (SHELL in sw.js) | ~1 min + the render probes |
 | behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 93 s |
 | `server.py`, protocol, SSE lifecycle, security guards, deletion, push, favourites | `tools/servercheck.py` (the confinement guards, 60 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
@@ -147,7 +148,7 @@ not a promise:
 | tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
-| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · favs 24 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel |
+| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · favs 25 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), a favourite navigates, an ✕ removes the star not the folder, and none means no caption |
 | push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu · the reader's favourite folders: the list is the SERVER's (a real reload re-adopts it from config.json), the star is the folder you are IN, a favourite navigates AND lines the panel up, an ✕ removes the star and never the folder, and with none there is no caption |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
@@ -175,7 +176,8 @@ not a promise:
   when the selection probe `sel` joined the area tier (2026-11-27: 13 s, `all` 263→270 s, 26→27 guards),
   and when the favourites probe `favs` joined it the same day (24 s — it really reloads the
   page and really taps the drawer; `all` 270→291 s, 27→28 guards; the `side` fixture grew the
-  same day and re-measured at the same 22 s):
+  same day and re-measured at the same 22 s; `favs` grew its row-geometry probe the next day,
+  24→25 s, with `all` re-measured at the same 291 s):
   **`core` = 93 s (14 guards), `all` = 291 s (28 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
@@ -701,6 +703,12 @@ page asks: `GET /api/live_turn`.
   the path row there, so `.pathrow` yields 46 px while the drawer is open — which needed
   `.pathrow input { min-width: 0 }`: a flex item's content-based minimum refuses to shrink, and
   the items spill past the container's padded edge (that is why the padding alone did nothing).
+- **A favourite row is ONE flex row** (`display: flex; align-items: center; gap: 6px`): the drawn
+  star (`flex: none`), the path (`flex: 1; min-width: 0` — the same minimum the path row's input
+  needed) and the ✕ (absolute, inside the row's own 30 px right band). A `<div class="nm">` inherits
+  `display: block` from the session rows, which broke the favourite into TWO lines (the row 56 px
+  tall, the path under the star) while the CSS comment above it said «the path on ONE line».
+  `favs`'s `mesmaLinha` flag measures the three rects at all three tiers.
 - **The reader's favourite folders live on the SERVER** (`config.json → "favs"`, `POST
   /api/favs`, and the list rides `/api/status` — there is no `GET /api/favs`): the phone and
   the laptop reach the same process, so one list is one list, where a localStorage list would
@@ -1259,6 +1267,11 @@ any raw key, or any word of pi's that moved.
   red for a year while the app behaved exactly as designed. When a step measures a
   precondition, it must **establish** it (drop what is not its own) and print how much it
   dropped, so contamination is reported instead of charged to the app.
+- **A CSS comment that describes layout is not evidence.** The rule above the favourite rows said
+  «the path on ONE line» while the cascade made it two (`.entry.fav` was a block and `.nm` inherits
+  `display: block` from the session rows). I answered the user's «não era suposto…?» from that comment
+  and was wrong. A geometry claim owns `getBoundingClientRect()`s at every tier it names (here:
+  `favs`'s `mesmaLinha`), never a comment and never a `getComputedStyle` string.
 - **A mutation anchor must be unique.** A `str.replace(old, new, 1)` aimed at
   `el.onclick = () => browse(path, true);` hit the FIRST match in the file (`dirEntry`, the folder
   rows), not the favourite row it was written for: the run came back green about an app the
