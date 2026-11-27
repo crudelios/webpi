@@ -5280,13 +5280,20 @@ if (want("side")) {
   console.log(`  custo de rolar a LARGURA (a janela do chat atras do sidebar): ${line(30, cost.small)}`);
   console.log(`                                                            : ${line(200, cost.big)}`);
   // ---- where you navigated TO is where you land (asked 2026-11-26: «ao mudar de
-  // pasta, alinhar o scroll de modo ao título «Diretórios» ficar no cimo») ----
-  // A folder tap lines the head of the directory panel up with the top edge of the
-  // panel; a redraw of the SAME folder (boot, every /api/status answer) must NOT
-  // touch the scroll the reader was using. REAL folders in the sandbox, not a
-  // stubbed /api/browse — the list being scrolled is the real one. The folder that
-  // is tapped HAS children: a panel that becomes shorter than the window cannot be
-  // aligned at all (nothing to scroll), and the guard would be reading the clamp.
+  // pasta, alinhar o scroll de modo ao título «Diretórios» ficar no cimo»; refined
+  // 2026-11-29: «apenas fazer scroll se a parte dos directórios não couber toda
+  // verticalmente na janela. Se couber, deixar o scroll quieto e sossegado») ----
+  // The rule is a PAIR now, and BOTH halves are asserted, in both tiers:
+  //   the directories section TALLER than the panel's window → the head lands at the edge;
+  //   the section that FITS the window                       → the scroll is not touched.
+  // and a redraw of the SAME folder (boot, every /api/status answer) must still NOT touch
+  // the scroll the reader was using. REAL folders in the sandbox, not a stubbed
+  // /api/browse — the list being scrolled is the real one. The fixtures are SIZED for the
+  // pair, from the measured geometry (row ≈36px, section without rows ≈160px, panel window
+  // 700px at 390x700 → the crossing point is 16 rows): aa_cheia lists 21 rows (~910px, it
+  // cannot fit, so it MUST align) and pasta_0 lists 5 (~340px, it fits, so the scroll must
+  // stay put). The old lesson stays: the folder that is tapped must have children, or the
+  // panel lands at the end of a short list and the guard reads the clamp instead of the app.
   for (let i = 0; i < 12; i++) mkdirSync(path.join(box, 'proj', 'pasta_' + i), { recursive: true });
   // EVERY pasta_i gets children, not only pasta_3: the tap step takes whichever folder
   // row is fully in the drawer's band, and a tap into an EMPTY folder lands the panel at
@@ -5296,6 +5303,16 @@ if (want("side")) {
   for (let i = 0; i < 12; i++)
     for (let j = 0; j < 4; j++) mkdirSync(path.join(box, 'proj', 'pasta_' + i, 'neto_' + j), { recursive: true });
   for (let j = 0; j < 12; j++) mkdirSync(path.join(box, 'proj', 'pasta_3', 'filho_' + j), { recursive: true });
+  // The two sizes the pair needs at the narrow tier: `aa_cheia` lists 21 rows (the up-row
+  // plus 20), and its `gordo_0` lists 21 again so a folder TAP can land on a must-align
+  // folder too (the other 19 gordo_* are empty on purpose — a tap on one of those is the
+  // «fits» half). Named so it SORTS FIRST among its siblings ('0' < every letter): the tap
+  // step takes the first row fully inside the drawer's band, and a row that sorts last is
+  // below the fold.
+  const CHEIA = path.join(box, 'proj', 'aa_cheia');
+  mkdirSync(path.join(CHEIA, 'gordo_0'), { recursive: true });
+  for (let j = 0; j < 20; j++) mkdirSync(path.join(CHEIA, 'gordo_0', 'tiny_' + j), { recursive: true });
+  for (let j = 1; j < 20; j++) mkdirSync(path.join(CHEIA, 'gordo_' + j), { recursive: true });
   await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
   await sleep(350);
   await ev(`openSidebar(false); 1`); await sleep(300);
@@ -5307,13 +5324,20 @@ if (want("side")) {
     const cm = document.getElementById('closeMenu'), pr = document.querySelector('#grpSessionsBody .pathrow');
     const shown = cm && getComputedStyle(cm).display !== 'none';
     const clearX = !shown || !pr ? true : pr.getBoundingClientRect().top >= cm.getBoundingClientRect().bottom;
+    const sec = h.closest('section'); const sr = sec ? sec.getBoundingClientRect() : null;
     return { head: Math.round(hr.top - ar.top), st: Math.round(as.scrollTop), clearX,
+             secH: sr ? Math.round(sr.height) : null, vh: as.clientHeight,
+             fits: sr ? sr.height <= as.clientHeight : null,
              gapX: shown && pr ? Math.round(pr.getBoundingClientRect().top - cm.getBoundingClientRect().bottom) : null,
              max: Math.round(as.scrollHeight - as.clientHeight), rows: rows.length, inView,
              first: rows.length ? rows[0].textContent.trim() : null }; })()`;
-  // the typed door: «Ir» into the project folder, and the head lands at the top edge
+  // (1) the typed door onto a folder that does NOT fit: «Ir», and the head lands at the
+  // top edge. Parked at the TOP first, so a head already at the edge proves nothing.
+  await ev(`(() => { document.getElementById('sidebar').scrollTop = 0; return 1; })()`);
+  await sleep(250);
+  const atTopGo = await ev(where);
   await ev(`(async () => { const p = document.getElementById('pathInput');
-    p.value = '${box}/proj'; document.getElementById('goBtn').click();
+    p.value = '${CHEIA}'; document.getElementById('goBtn').click();
     await new Promise(r => setTimeout(r, 900)); return 1; })()`);
   const atGo = await ev(where);
   // the tap door: establish the panel at the TOP first (a head already at the top
@@ -5323,7 +5347,8 @@ if (want("side")) {
   await ev(`(() => { document.getElementById('sidebar').scrollTop = 0; return 1; })()`);
   await sleep(250);
   const atTop = await ev(where);
-  // ANY folder row fully inside the drawer will do (pasta_3 preferred): a step whose tap
+  // ANY folder row fully inside the drawer will do (a must-align one preferred): a step
+  // whose tap
   // point depends on one named row sitting at an exact height dies when the panel grows
   // by one caption above the list (it did, 2026-11-27, when «Diretório atual» was added —
   // the row slid out of the band, rowPt came back null, and alignOk went false naming
@@ -5334,7 +5359,7 @@ if (want("side")) {
       const b = e.getBoundingClientRect();
       return b.top > ar.top + 4 && b.bottom < ar.bottom - 4; });
     if (!cand.length) return null;
-    const r = cand.find((e) => /pasta_3/.test(e.textContent || '')) || cand[0];
+    const r = cand.find((e) => /gordo_0/.test(e.textContent || '')) || cand[0];
     const b = r.getBoundingClientRect();
     return { x: Math.round(b.left + 40), y: Math.round(b.top + b.height / 2),
              name: r.textContent.trim(), emBanda: cand.length }; })()`);
@@ -5345,6 +5370,19 @@ if (want("side")) {
   }
   await sleep(1100);
   const afterTap = await ev(where);
+  console.log(`  (medição da secção «Diretórios»: caixa pintada ${afterTap.secH}px vs janela do painel ${afterTap.vh}px → cabe toda? ${afterTap.fits}; pelo «Ir» era ${atGo.secH}px, cabe? ${atGo.fits}; no topo antes do toque ${atTop.secH}px)`);
+  // (3) the SAME door, this time onto a folder that DOES fit the window: the scroll must
+  // be left alone. Parked at the top first (the alignment would move it ~350px), and the
+  // panel must still HAVE scroll room (max > 0) or the guard reads a clamp, not a choice.
+  await ev(`(() => { document.getElementById('sidebar').scrollTop = 0; return 1; })()`);
+  await sleep(250);
+  const atTopQ = await ev(where);
+  await ev(`(async () => { const p = document.getElementById('pathInput');
+    p.value = '${box}/proj/pasta_0'; document.getElementById('goBtn').click();
+    await new Promise(r => setTimeout(r, 900)); return 1; })()`);
+  await sleep(300);
+  const atQuiet = await ev(where);
+  console.log(`  (cabe toda? «Ir» para pasta_0: secção ${atTopQ.secH}px antes → ${atQuiet.secH}px depois, janela ${atQuiet.vh}px → ${atQuiet.fits})`);
   await shot("side-dirs", '#sidebar');
   // the ✕ of the drawer floats over whatever the top edge holds, and the alignment
   // puts the PATH row there — so the row's own verb must land clear of the circle
@@ -5432,9 +5470,19 @@ if (want("side")) {
   // exige — por baixo do círculo o ✕ ganha sempre, e ali o toque deixaria de chegar aos
   // botões da linha (foi exatamente o que aconteceu quando a cessão de 46px saiu do CSS:
   // o toque na estrela passou a fechar a gaveta).
-  const alignOk = !!rowPt && atTop.head > 20 && atGo.head >= -2 && atGo.head <= 70 && atGo.clearX
-    && afterTap.head >= -2 && afterTap.head <= 70 && afterTap.clearX
+  const alignOk = !!rowPt && atTopGo.st === 0 && atTopGo.head > 20
+    && atTop.head > 20 && atTop.fits === false
+    && atGo.head >= -2 && atGo.head <= 70 && atGo.clearX && atGo.fits === false
+    && afterTap.head >= -2 && afterTap.head <= 70 && afterTap.clearX && afterTap.fits === false
     && afterTap.st > atTop.st && afterTap.inView >= 3 && /\.\./.test(afterTap.first || '');
+  // the OTHER half of the pair (asked 2026-11-29): when the whole directories section fits
+  // the panel's window, the scroll is left where the reader had it. Non-vacuous by three
+  // terms: the panel HAS scroll room (max > 0, so the align COULD have moved), the head is
+  // still far below the edge (the align would have put it at 0), and it is the SAME door
+  // (the typed «Ir») that aligned the folder above. Removing the app's «cabe» early-return
+  // moves st from 0 to ~350 and this flag goes false.
+  const quietOk = atTopQ.st === 0 && atTopQ.head > 20 && atTopQ.max > 0
+    && atQuiet.fits === true && atQuiet.st === 0 && atQuiet.head > 20 && atQuiet.max > 0;
   // the mirror: browse() of the SAME folder (a redraw, no user navigation) leaves the
   // scroll exactly where the reader left it
   const parked = Math.min(60, afterTap.max);
@@ -5444,8 +5492,9 @@ if (want("side")) {
   await sleep(500);
   const redrawn = await ev(where);
   const redrawOk = redrawn.st === parked && parked !== afterTap.st;
-  console.log(`  navegar para uma pasta: o título «Diretórios» no topo do painel — pelo «Ir» fica a ${atGo.head}px;`);
+  console.log(`  navegar para uma pasta que NAO cabe na janela do painel (secção ${atGo.secH}px > ${atGo.vh}px): o título «Diretórios» no topo do painel — pelo «Ir» de ${atTopGo.head}px para ${atGo.head}px;`);
   console.log(`                         toque em ${JSON.stringify(rowPt && rowPt.name)}: antes ${atTop.head}px abaixo do topo (painel a ${atTop.st}), depois ${afterTap.head}px (painel a ${afterTap.st} de ${afterTap.max}, ${afterTap.inView}/${afterTap.rows} linhas à vista, primeira ${JSON.stringify(afterTap.first)})`);
+  console.log(`  navegar para uma pasta que COUBE (secção ${atQuiet.secH}px <= ${atQuiet.vh}px): o scroll fica quieto — painel ${atTopQ.st}px → ${atQuiet.st}px (máximo ${atQuiet.max}px, havia para onde ir), título a ${atQuiet.head}px abaixo do topo`);
   console.log(`  linha do caminho crua (row / input / botao / aside): ${JSON.stringify(dbg)}`);
   console.log(`  linha do caminho e ✕: botao acaba em ${collide.goR}, ✕ (display ${collide.disp}, ${collide.w}px) começa em ${collide.xl}; padding-right da linha ${collide.pad} (want 0px — a linha enche o section: fim ${dbg.row[1]} vs sec ${dbg.sec[1]}−12 = ${dbg.sec[1] - 12})`);
   console.log(`  o que está por baixo do ✕ (fixed) conforme o scroll do painel:`);
@@ -5455,8 +5504,13 @@ if (want("side")) {
   console.log(`  (${underRowStates} das ${(underX.out || []).length} posições põem a linha do caminho debaixo do ✕ — e era só para isso que a cessão de 46px existia)`);
   console.log(`  prioridade do ✕: pilha com o ✕ em primeiro nas 3 posições ${stackOk}; ${pressNote} (want fechou=true, navegou=false) → pressOk=${pressOk}; linha à largura total do section: ${fillOk}`);
   console.log(`  redesenhar A MESMA pasta: painel deixado em ${parked}px → ${redrawn.st}px (want igual e parked ≠ ${afterTap.st}; boot e /api/status chamam browse() sem navegação do utilizador)`);
-  // the SAME rule in the other tier: the wide window's scroller is the same aside, but
-  // its lists have their own 26vh caps there, so the panel geometry differs
+  // the SAME pair in the other tier, and this is exactly the case the user named
+  // (2026-11-29): «em desktop a lista fica com uma scrollbar autónoma, por isso o que se
+  // considera não é nº de directórios × altura da linha, mas a altura em pixeis do div —
+  // se só forem visíveis 5 mas existirem 20, a altura deve reflectir os 5 visíveis». The
+  // SAME folder aa_cheia (20 children) is 912px tall on the phone and ~400px here, because
+  // #dirList is capped at 26vh and scrolls on its own: getBoundingClientRect() gives the
+  // painted box, so the section FITS and the scroll must stay exactly where it was.
   await ev(`closeSidebar(false); 1`);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   await sleep(400);
@@ -5464,22 +5518,21 @@ if (want("side")) {
   await sleep(250);
   const atTopW = await ev(where);
   await ev(`(async () => { const p = document.getElementById('pathInput');
-    p.value = '${box}/proj'; document.getElementById('goBtn').click();
+    p.value = '${CHEIA}'; document.getElementById('goBtn').click();
     await new Promise(r => setTimeout(r, 900)); return 1; })()`);
   await sleep(400);
   const atGoW = await ev(where);
-  // On the wide tier the aside may run out of scroll before the head reaches the edge
-  // (its lists carry their own 26vh caps there, so there is less to scroll): then the
-  // honest verdict is «as high as the panel can go», and st >= max says so.
-  const wideAlignOk = atTopW.head > 20 && atGoW.head < atTopW.head
-    && (atGoW.head <= 2 || atGoW.st >= atGoW.max);
-  console.log(`  a largo (1200px): título a ${atTopW.head}px abaixo do topo → ${atGoW.head}px depois de navegar`);
-  console.log(`                    ${atGoW.head <= 2 ? 'alinhado' : 'o painel chegou ao fim do seu scroll (' + atGoW.st + ' de ' + atGoW.max + ') e ficou a ' + atGoW.head + 'px — nao ha mais para onde ir'}; ${atGoW.inView}/${atGoW.rows} linhas à vista)`);
+  const wideQuietOk = atTopW.st === 0 && atTopW.head > 20
+    && atGoW.fits === true && atGoW.st === atTopW.st && atGoW.head > 20 && atGoW.max > 0;
+  console.log(`  a largo (1200px), a MESMA pasta de 20 filhos: ${atGoW.rows} fileiras mas a lista tem barra própria (26vh) →`
+  );
+  console.log(`                    secção pintada ${atGoW.secH}px vs janela ${atGoW.vh}px → cabe? ${atGoW.fits} → scroll quieto ${atTopW.st}px → ${atGoW.st}px (máx ${atGoW.max}px), título a ${atGoW.head}px abaixo do topo; ${atGoW.inView}/${atGoW.rows} linhas à vista`);
   rmSync(path.join(box, 'proj', 'pasta_3'), { recursive: true, force: true });
+  rmSync(CHEIA, { recursive: true, force: true });
   for (let i = 0; i < 12; i++) rmSync(path.join(box, 'proj', 'pasta_' + i), { recursive: true, force: true });
   await ev(`closeSidebar(false); 1`); await sleep(250);
-  console.log("  flags      : " + Object.entries({ wideTier: s0.wide, defaultOpen, pressLanded, collapsed, remembered, langOk, backOk, awayNoHide, drawerOk, cssDoor, crossedBack, rollOutOk, rollInOk, onceOk, alignOk, redrawOk, stackOk, pressOk, fillOk, wideAlignOk }).map(([k, v]) => k + '=' + v).join(' '));
-  console.log(`  ${collapsed && remembered && langOk && backOk && awayNoHide && drawerOk && cssDoor && crossedBack && s0.wide && defaultOpen && pressLanded && rollOutOk && rollInOk && onceOk && alignOk && redrawOk && stackOk && pressOk && fillOk && wideAlignOk ? "OK — one sidebar button, two tiers: the wide window collapses the panel WITH A ROLL (the panel slides, the chat re-lays out once per direction and takes its FINAL width at the START of either roll, remembered, plate extents re-measured, the composer follows), the button always names the verb it will do, and the phone keeps its drawer, and a folder change lands the directory panel at the top while a redraw of the same folder leaves the scroll alone" : "PROBLEM — see the flags above"}`);
+  console.log("  flags      : " + Object.entries({ wideTier: s0.wide, defaultOpen, pressLanded, collapsed, remembered, langOk, backOk, awayNoHide, drawerOk, cssDoor, crossedBack, rollOutOk, rollInOk, onceOk, alignOk, quietOk, redrawOk, stackOk, pressOk, fillOk, wideQuietOk }).map(([k, v]) => k + '=' + v).join(' '));
+  console.log(`  ${collapsed && remembered && langOk && backOk && awayNoHide && drawerOk && cssDoor && crossedBack && s0.wide && defaultOpen && pressLanded && rollOutOk && rollInOk && onceOk && alignOk && quietOk && redrawOk && stackOk && pressOk && fillOk && wideQuietOk ? "OK — one sidebar button, two tiers: the wide window collapses the panel WITH A ROLL (the panel slides, the chat re-lays out once per direction and takes its FINAL width at the START of either roll, remembered, plate extents re-measured, the composer follows), the button always names the verb it will do, and the phone keeps its drawer, and a folder change lines the directory panel up ONLY when its section is taller than the panel's window (painted box, not rows x row-height: the wide tier's 26vh list fits, so it stays put) while a redraw of the same folder leaves the scroll alone" : "PROBLEM — see the flags above"}`);
 }
 
 if (want("groups")) {
@@ -7411,7 +7464,11 @@ if (want("favs")) {
   const FD = path.join(box, 'favproj');
   const A = path.join(FD, 'alfa'), B = path.join(FD, 'bravo'), GONE = path.join(FD, 'sumiu');
   for (const d of [A, B, GONE]) mkdirSync(d, { recursive: true });
-  for (let i = 0; i < 6; i++) mkdirSync(path.join(A, 'sub_' + i), { recursive: true });
+  // A gets 20 children, not 6: the alignment guard below asserts the «does not fit» half
+  // of the pair (2026-11-29), and at 390x700 the crossing point is ~16 rows (row ≈36px,
+  // section without rows ≈160px). The «fits, so the scroll stays put» half is measured by
+  // `side` in both tiers; here it would only re-run the same probe on another fixture.
+  for (let i = 0; i < 20; i++) mkdirSync(path.join(A, 'sub_' + i), { recursive: true });
   const cfgNow = () => { try { return JSON.parse(readFileSync(path.join(box, 'config.json'), 'utf8')); }
                          catch (e) { return { favs: 'NO CONFIG IN THE SANDBOX' }; } };
 
@@ -7438,6 +7495,14 @@ if (want("favs")) {
              pathInput: document.getElementById('pathInput').value,
              dirRows: document.querySelectorAll('#dirList .entry').length,
              align: Math.round(hr.top - ar.top), st: Math.round(as.scrollTop),
+             // the app's own decision input, measured the way the app measures it: the
+             // PAINTED box of the directories section vs the panel's window (never rows ×
+             // row-height — at the wide tier #dirList is capped at 26vh and owns a bar)
+             secH: (() => { const s = document.getElementById('dirsHead').closest('section');
+               return s ? Math.round(s.getBoundingClientRect().height) : null; })(),
+             vh: as.clientHeight,
+             fits: (() => { const s = document.getElementById('dirsHead').closest('section');
+               return s ? s.getBoundingClientRect().height <= as.clientHeight : null; })(),
              clearX: (() => { const cm = document.getElementById('closeMenu'), pr = document.querySelector('.pathrow');
                if (!cm || !pr || getComputedStyle(cm).display === 'none') return true;
                return pr.getBoundingClientRect().top >= cm.getBoundingClientRect().bottom; })(),
@@ -7479,11 +7544,35 @@ if (want("favs")) {
       await new Promise((r) => setTimeout(r, 900)); return 1; })()`);
     await sleep(250);
   };
+  // the panel is lined up BY THE HARNESS, not by revealDirPanel(): the rule under test is
+  // «align only when the section is taller than the window», so a helper that brought the
+  // row into view with revealDirPanel would silently depend on the rule it is about to tap
+  // — with a short folder (an empty favourite) it would no-op, the row would sit under the
+  // drawer's ✕ or off-screen, and the tap would fail on an app that behaved (measured the
+  // first run after the rule changed: 11 of 12 flags false, all from one tap at y=43, which
+  // is inside the ✕'s circle). Same two moves the app performs, and the SAME clearance: the
+  // head to the edge, then push DOWN until the control starts below the ✕'s bottom.
+  const parkFor = async (sel) => ev(`(() => { const as = document.getElementById('sidebar'),
+      h = document.getElementById('dirsHead'), x = document.getElementById('closeMenu');
+    as.scrollTop += h.getBoundingClientRect().top - as.getBoundingClientRect().top;
+    const want = () => { const e = document.querySelector(${JSON.stringify(sel)});
+      if (!e) return { missing: true };
+      const b = e.getBoundingClientRect(), ar = as.getBoundingClientRect();
+      const xr = (x && getComputedStyle(x).display !== 'none') ? x.getBoundingClientRect() : null;
+      const limit = Math.max(ar.top, xr ? xr.bottom + 6 : -1e9);
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), vh: as.clientHeight,
+               need: b.top < limit ? Math.round(limit - b.top) + 1 : 0 }; };
+    let w = want(), tries = 0;
+    while (w && !w.missing && w.need > 0 && tries < 6) {
+      as.scrollTop = Math.max(0, as.scrollTop - w.need); w = want(); tries++;
+    }
+    return w; })()`, true);
   // a tap at the element's OWN centre, established after the panel is lined up (a point
   // measured while the section is scrolled away lands on some other row — the trap the
   // sidebar scenario documents)
   const tapEl = async (sel) => {
-    await ev(`revealDirPanel(); 1`); await sleep(200);
+    const pk = await parkFor(sel); if (pk) console.log('    (park ' + sel + ' = ' + JSON.stringify(pk) + ')');
+    await sleep(200);
     const pt = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)});
       if (!e) return { err: 'no such element' };
       const b = e.getBoundingClientRect();
@@ -7497,7 +7586,9 @@ if (want("favs")) {
     return pt;
   };
   const tapRow = async (p, alignFirst) => {   // the row's TEXT column, never its right end
-    if (alignFirst !== false) { await ev(`revealDirPanel(); 1`); await sleep(200); }
+    if (alignFirst !== false) {
+      await parkFor(`#favList .entry.fav[data-path=${JSON.stringify(p)}]`); await sleep(200);
+    }
     const pre2 = await ev(`(() => { const a = document.getElementById('sidebar');
         const hr = document.getElementById('dirsHead').getBoundingClientRect(), ar = a.getBoundingClientRect();
         return { st: Math.round(a.scrollTop), align: Math.round(hr.top - ar.top) }; })()`);
@@ -7556,7 +7647,7 @@ if (want("favs")) {
   let bootWait = 0, bootDir = null;
   while (bootWait < 10) { bootDir = await ev(`document.getElementById('pathInput').value`);
     if (bootDir === A) break; await sleep(300); bootWait++; }
-  await ev(`openSidebar(false); revealDirPanel(); 1`); await sleep(400);
+  await ev(`openSidebar(false); 1`); await sleep(400);
   const s2 = await read();
   const cfg2 = cfgNow();
   // the boot browse may have landed on the RUNNING bridge's folder (that is the app's
@@ -7580,9 +7671,8 @@ if (want("favs")) {
   await sleep(250);
   const tRowA = await tapRow(A, false);   // from the MISALIGNED panel above, no repair
   const s4 = await read();
-  await ev(`revealDirPanel(); 1`); await sleep(250);
-  const s4b = await read();
-  await shot("favs-drawer", '#sidebar');   // para o olho: a estrela da linha do caminho,
+  await ev(`revealDirPanel(); 1`); await sleep(250);   // só para a fotografia: alinha se a
+  const s4b = await read();                            // secção não couber (pode não alinhar)  await shot("favs-drawer", '#sidebar');   // para o olho: a estrela da linha do caminho,
                                            // e duas linhas de favorita com a actual realçada
   const tXB = await tapEl(`#favList .entry.fav[data-path=${JSON.stringify(B)}] .favx`);
   const s5 = await read();
@@ -7621,7 +7711,9 @@ if (want("favs")) {
   // o par declarado pela aplicação: cabeçalho colado no topo (ou abaixo, para a linha sair
   // de baixo do ✕) + a linha desimpedida do ✕. Sem a segunda metade o toque na estrela
   // passava a ser um toque no ✕ — e as bandeiras todas desta cena caíam, como caíram.
-  const alignOk = (s4.align >= -2 && s4.align <= 70 && s4.clearX) || (s4.st >= s4.max && s4.clearX);
+  const alignOk = ((s4.align >= -2 && s4.align <= 70 && s4.clearX) || (s4.st >= s4.max && s4.clearX))
+    && s4.fits === false;   // the app's own decision input at that instant: the section did
+                            // NOT fit the window, so lining up was the required half
   const preMisaligned = Math.abs(pre.align) > 70 || pre.st >= pre.max;  // the step's OWN precondition
   const unstarOk = s5.rows === 1 && s5.paths[0] === A && bAlive && s5.pathInput === A;
   const goneOk = sG.rows === 2 && s6.rows === 2 && s6.lastNotice === s6.wantGone && s7.rows === 1;
