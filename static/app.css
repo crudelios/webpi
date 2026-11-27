@@ -276,6 +276,43 @@
     color: var(--danger); background: var(--panel2); border: 1px solid var(--danger);
     padding: 6px 8px; font-size: 12px; white-space: nowrap; overflow: hidden;
     text-overflow: ellipsis; word-break: normal; }
+  /* ── The two captions inside Diretórios, and the reader's own folders ────────
+     The favourites live on the SERVER (config.json, see the Favourites block in
+     app.js): the phone and the laptop both reach ONE process, so one list is the
+     same list everywhere. The captions are one step below the section's h2 and wear
+     the same uppercase/letterspacing, so the two read as chrome of one family. */
+  aside .subhead { font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); margin: 12px 0 4px; }
+  #favCount { color: var(--muted); }
+  /* The star of the path row: icon-only, and sized by the row it lives in — the
+     input sets the height, so the button never grows the bar (the lesson of the
+     kebab's 26px box). OUTLINE and FILL are the same path, so the two states cannot
+     drift apart; the fill is what says «this folder is one of yours». */
+  .pathrow #favBtn { flex: none; width: 36px; padding: 0; display: inline-flex;
+    align-items: center; justify-content: center; }
+  #favBtn[aria-pressed="true"] svg { fill: currentColor; color: var(--amber); }
+  /* A favourite row: the path on ONE line, cut with an ellipsis (never wrapped — the
+     same rule as a session name), and the ✕ at its right end. The ✕ is TEXT, like the
+     two other ✕ of this app (#closeMenu, #lbClose): a dingbat, not an emoji, and it
+     inherits the row's metrics instead of adding geometry to phase.
+     The ✕ is always dim, never hidden: on a phone it is the only door that removes a
+     favourite, and hover-revealing it there would make the feature uncompletable. */
+  .entry.fav { padding-right: 30px; word-break: normal; }
+  .entry.fav .favstar { display: inline-flex; vertical-align: -3px; margin-right: 6px;
+    color: var(--amber); }
+  .entry.fav .nm { font-size: 13px; }
+  /* the 1px transparent border is not decoration: it is what lets the focus hint be a
+     COLOUR change (never a width change, which would shift the label — AGENTS) */
+  .entry.fav .favx { position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+    border: 1px solid transparent; background: none; color: var(--muted); font-size: 14px;
+    line-height: 1; padding: 5px 7px; border-radius: 6px; opacity: .5; }
+  .entry.fav .favx:hover { opacity: 1; background: rgba(255, 255, 255, .07); }
+  /* the focus hint written out for the glyph buttons too: #favBtn keeps the generic
+     button border, and .favx has its own (transparent) one — either way the hint is
+     the border the control already has, one step lighter, same thickness */
+  #favBtn:focus-visible, .entry.fav .favx:focus-visible {
+    outline: none; border-color: var(--thumb-hi); }
+  .pathrow #favBtn { transition: border-color .12s ease; }
   aside .actions { display: flex; gap: 8px; flex-wrap: wrap; }
   #stats { font-size: 12px; color: var(--muted); margin-top: 6px; }
   /* the WORD of each number line is chrome: the app's ONE bold step (600, never the UA's 700);

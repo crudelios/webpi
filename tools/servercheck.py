@@ -10,11 +10,14 @@ stopped first). Prose that no run ever executed is a rule waiting to rot. This i
 the same shape as tools/live_fold.py: a real server.py in a throwaway sandbox, driven
 over HTTP — but this one aims at the guards instead of at the fold.
 
-Nothing here needs a browser. Nothing here touches your real sessions or your real
-push store, and that is not a promise but a check: PushHub keeps push.json NEXT TO
-THE VAPID KEY (so `~/.config/webpi/` by default), which means a sandbox that overrode
-only `sessions_dir` would have written a subscription into a real install. The sandbox
-overrides both, and check `probe_harmless` compares the real store before and after.
+Nothing here needs a browser. Nothing here touches your real sessions, your real push
+store or your real config.json, and that is not a promise but a check: PushHub keeps
+push.json NEXT TO THE VAPID KEY (so `~/.config/webpi/` by default), which means a
+sandbox that overrode only `sessions_dir` would have written a subscription into a real
+install. The favourites store has the same shape one file over — it is a key of
+config.json, which lives next to server.py — so the same trap is waiting there for
+whoever moves the store around. The sandbox overrides all three, and `probe_harmless`
+plus `favs_never_touch_the_real_config` compare the real files before and after.
 
   python3 tools/servercheck.py [--port N] [--keep]
 
@@ -227,6 +230,12 @@ def main():
 
     real_push = Path.home() / '.config' / 'webpi' / 'push.json'
     real_push_before = real_push.read_bytes() if real_push.is_file() else None
+    # the SAME trap one file over: the favourites store lives in config.json NEXT TO
+    # server.py, which is exactly where BASE_DIR points in a checkout — so a sandbox
+    # that ran server.py from the repo itself (or imported its config) would star and
+    # un-star folders in a real person's config. The sandbox always gets its own copy.
+    real_cfg = ROOT / 'config.json'
+    real_cfg_before = real_cfg.read_bytes() if real_cfg.is_file() else None
 
     if raw(port, 'GET', '/api/status', timeout=1.0)[0] is not None:
         print(f'port {port} is already serving — a leftover sandbox? (this probe refuses '
@@ -376,6 +385,108 @@ def main():
         check('mkdir_existing_is_409', st == 409 and jbody(bd).get('error') == 'already exists',
               f'{st} {jbody(bd)}')
 
+        # -- the favourites: the reader's own folders, stored in config.json ------
+        # This route deliberately NOT confined (it writes one key of our own config
+        # file, and /api/browse already reaches anywhere the process can). What IS
+        # guarded is what lands in that file: the shape of the string, and whether the
+        # thing it names is a directory at all.
+        (box / 'fava').mkdir(exist_ok=True)
+        st, _, bd, _ = post(port, '/api/favs', {'path': str(box / 'fava'), 'want': True})
+        jf = jbody(bd)
+        st2, _, bd2, _ = get(port, '/api/status')
+        check('favs_add_stored_and_polled', st == 200 and jf.get('ok')
+              and jf.get('favs') == [str(box / 'fava')]
+              and jbody(bd2).get('favs') == [str(box / 'fava')],
+              f'{st} {jf} · status={jbody(bd2).get("favs")}')
+        st, _, bd, _ = post(port, '/api/favs', {'path': str(box / 'server.py'), 'want': True})
+        check('favs_a_file_is_not_a_folder', st == 400 and jbody(bd).get('error') == 'not a directory'
+              and jbody(bd).get('favs') == [str(box / 'fava')], f'{st} {jbody(bd)}')
+        st, _, bd, _ = post(port, '/api/favs', {'path': 'fava', 'want': True})
+        check('favs_relative_refused', st == 400 and jbody(bd).get('error') == 'absolute path required',
+              f'{st} {jbody(bd)}')     # it would resolve against the SERVER's cwd
+        st, _, bd, _ = post(port, '/api/favs', {'path': str(box) + '/fa\tva', 'want': True})
+        check('favs_control_chars_refused', st == 400 and jbody(bd).get('error') == 'invalid path',
+              f'{st} {jbody(bd)}')     # it lands in a JSON file a human reads
+        st, _, bd, _ = post(port, '/api/favs', {'path': '/' + 'x' * 5000, 'want': True})
+        check('favs_path_size_refused', st == 400 and jbody(bd).get('error') == 'invalid path',
+              f'{st} len={len("/" + "x" * 5000)}')
+        st, _, bd, _ = get(port, '/api/favs')
+        check('favs_have_no_get_route', st == 404, f'{st} — the list rides /api/status, never a route of its own')
+        # the cap, and the ordering the client is allowed to assume
+        many = [f'fav{i:03d}' for i in range(80)]
+        for nm in many:
+            (box / nm).mkdir(exist_ok=True)
+        last = None
+        for nm in many:
+            last = post(port, '/api/favs', {'path': str(box / nm), 'want': True})
+        cfg_now = json.loads((box / 'config.json').read_text())
+        capj = jbody(last[2])
+        check('favs_cap_holds', last[0] == 400 and capj.get('error') == 'too many favourites'
+              and len(cfg_now.get('favs') or []) == 64,
+              f'{last[0]} {capj.get("error")!r} · in the answer={len(capj.get("favs") or [])} '
+              f'on disk={len(cfg_now.get("favs") or [])} (asked for {len(many) + 1} in total)')
+        check('favs_sorted_deduped', cfg_now['favs'] == sorted(set(cfg_now['favs']), key=lambda p: p.lower()),
+              f'{len(cfg_now["favs"])} items, ordem e dedup lidos do disco')
+        st, _, bd, _ = post(port, '/api/favs', {'path': str(box / 'fava'), 'want': False})
+        check('favs_remove_leaves_the_folder', st == 200 and str(box / 'fava') not in jbody(bd).get('favs', [])
+              and (box / 'fava').is_dir(),
+              f'{st} restam={len(jbody(bd).get("favs") or [])} · a pasta continua em disco='
+              f'{(box / "fava").is_dir()} — un-starring may never delete')
+        # a star may stop being earnable, it must never become un-removable: the row of
+        # a folder that is gone is the only door that clears it on a phone
+        (box / 'gonef').mkdir(exist_ok=True)
+        post(port, '/api/favs', {'path': str(box / 'gonef'), 'want': True})
+        os.rmdir(box / 'gonef')
+        st, _, bd, _ = post(port, '/api/favs', {'path': str(box / 'gonef'), 'want': False})
+        check('favs_remove_needs_no_folder', st == 200
+              and str(box / 'gonef') not in (jbody(bd).get('favs') or [])
+              and 'too many' not in str(jbody(bd)),
+              f'{st} {list(jbody(bd))} restam={len(jbody(bd).get("favs") or [])}')
+        st, _, bd, _ = post(port, '/api/favs', {'path': str(box / 'gonef'), 'want': True})
+        check('favs_gone_cannot_be_re_earned', st == 400 and jbody(bd).get('error') == 'not a directory',
+              f'{st} {jbody(bd)}')
+        # The hazard the code names: the write is read-modify-write from the FILE, never
+        # from the in-memory CONFIG (which was normalized at boot and knows nothing of
+        # what a human typed since). Two halves of that claim: only the favs key moves,
+        # and an edit made WHILE THE SERVER WAS RUNNING survives it.
+        cfg_mid = json.loads((box / 'config.json').read_text())
+        cfg_mid['human_key'] = 'escrito a mao enquanto o servidor corria'
+        cfg_mid['push']['ttl'] = 777
+        (box / 'config.json').write_text(json.dumps(cfg_mid, indent=2))
+        # the WRITE that proves it is a removal: it needs no room under the cap, so the
+        # check cannot fall over on another check's list length (a cascade prints nothing
+        # useful: it did here, once)
+        st, _, bd, _ = post(port, '/api/favs', {'path': str(box / 'fava'), 'want': False})
+        after_cfg = json.loads((box / 'config.json').read_text())
+        before_keys = {k: v for k, v in cfg_mid.items() if k != 'favs'}
+        after_keys = {k: v for k, v in after_cfg.items() if k != 'favs'}
+        check('favs_write_keeps_a_hand_edit_made_while_running',
+              after_keys == before_keys and str(box / 'fava') not in (after_cfg.get('favs') or []),
+              f'human_key sobreviveu={after_keys.get("human_key")!r} · push.ttl='
+              f'{after_keys.get("push", {}).get("ttl")} · outras chaves antes={sorted(before_keys)} '
+              f'depois={sorted(after_keys)}')
+        # a hand edit is a first-class way to change the list (that is WHY the store is a
+        # config key and not an opaque blob): the cache is keyed on the file's mtime
+        cfg_hand = dict(cfg_now)
+        cfg_hand['favs'] = [str(box / 'outside'), str(box / 'fava')]
+        (box / 'config.json').write_text(json.dumps(cfg_hand, indent=2))
+        st, _, bd, _ = get(port, '/api/status')
+        check('favs_hand_edit_is_read', jbody(bd).get('favs') == [str(box / 'fava'), str(box / 'outside')],
+              f'{jbody(bd).get("favs")} — the reader editing config.json by hand must be seen')
+        # and the other half of the same honesty: a config we cannot parse is NOT rebuilt
+        # from memory. The human fixes the file; we refuse and say so.
+        broken = '{ "host": "127.0.0.1", "port": '
+        (box / 'config.json').write_text(broken)
+        st, _, bd, _ = post(port, '/api/favs', {'path': str(box / 'fava'), 'want': True})
+        check('favs_broken_config_not_rewritten', st == 500
+              and jbody(bd).get('error') == 'could not write config'
+              and (box / 'config.json').read_text() == broken,
+              f'{st} {jbody(bd)}')
+        st, _, bd, _ = get(port, '/api/status')
+        check('favs_broken_config_says_empty_not_crash', jbody(bd).get('favs') == [] and jbody(bd).get('running') is not None,
+              f'{jbody(bd).get("favs")}')
+        (box / 'config.json').write_text(json.dumps(cfg_now, indent=2))   # the rest of the run
+
         # -- the session list, and the preview cache that makes it cheap ---------
         # cost FIRST, while the cache is cold: the heavy file has no preview to
         # find, so the first request parses ~4 MB and the repeat must not.
@@ -437,10 +548,14 @@ def main():
               and 'probe-window' in (j.get('beats') or {}) and j.get('lang') == 'pt',
               f'beatAge={j.get("beatAge")} beats={j.get("beats")} lang={j.get("lang")}')
 
-        # -- the probe's own hygiene: the REAL push store was not touched
+        # -- the probe's own hygiene: the REAL push store and the REAL config were not touched
         real_after = real_push.read_bytes() if real_push.is_file() else None
         check('probe_harmless', real_after == real_push_before,
               f'{real_push} before={len(real_push_before or b"")} after={len(real_after or b"")}')
+        real_cfg_after = real_cfg.read_bytes() if real_cfg.is_file() else None
+        check('favs_never_touch_the_real_config', real_cfg_after == real_cfg_before,
+              f'{real_cfg} before={len(real_cfg_before or b"")} after={len(real_cfg_after or b"")}'
+              ' — the favourites store is a key of config.json next to server.py')
 
     finally:
         proc.terminate()

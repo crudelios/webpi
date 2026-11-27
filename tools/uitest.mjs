@@ -80,7 +80,7 @@ const TIERS = {
   core: ["order", "merge", "lazy", "resume", "reload", "resync", "compact", "tail",
          "net", "lang", "write", "bash", "shell", "named"],
   area: ["sep", "pin", "nav", "side", "groups", "bulk", "composer", "drawer", "windows",
-         "tables", "sel"],
+         "tables", "sel", "favs"],
   deep: ["push", "real"],
 };
 const ALL_SCENARIOS = [...TIERS.core, ...TIERS.area, ...TIERS.deep];
@@ -5288,6 +5288,13 @@ if (want("side")) {
   // is tapped HAS children: a panel that becomes shorter than the window cannot be
   // aligned at all (nothing to scroll), and the guard would be reading the clamp.
   for (let i = 0; i < 12; i++) mkdirSync(path.join(box, 'proj', 'pasta_' + i), { recursive: true });
+  // EVERY pasta_i gets children, not only pasta_3: the tap step takes whichever folder
+  // row is fully in the drawer's band, and a tap into an EMPTY folder lands the panel at
+  // the end of a short list (the alignment cannot be reached, and the guard reads false
+  // about an app that behaved). 2026-11-27: with one row visible-and-named as before, a
+  // caption added above the list moved the rows and the tap fell on pasta_0.
+  for (let i = 0; i < 12; i++)
+    for (let j = 0; j < 4; j++) mkdirSync(path.join(box, 'proj', 'pasta_' + i, 'neto_' + j), { recursive: true });
   for (let j = 0; j < 12; j++) mkdirSync(path.join(box, 'proj', 'pasta_3', 'filho_' + j), { recursive: true });
   await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
   await sleep(350);
@@ -5312,12 +5319,21 @@ if (want("side")) {
   await ev(`(() => { document.getElementById('sidebar').scrollTop = 0; return 1; })()`);
   await sleep(250);
   const atTop = await ev(where);
+  // ANY folder row fully inside the drawer will do (pasta_3 preferred): a step whose tap
+  // point depends on one named row sitting at an exact height dies when the panel grows
+  // by one caption above the list (it did, 2026-11-27, when «Diretório atual» was added —
+  // the row slid out of the band, rowPt came back null, and alignOk went false naming
+  // nothing about the app). The claim is «a folder-row tap lines the panel up».
   const rowPt = await ev(`(() => { const as = document.getElementById('sidebar'), ar = as.getBoundingClientRect();
-    const r = [...document.querySelectorAll('#dirList .entry')].find((e) => {
+    const cand = [...document.querySelectorAll('#dirList .entry')].filter((e) => {
+      if ((e.textContent || '').indexOf('..') !== -1) return false;   // the up-row is not the test
       const b = e.getBoundingClientRect();
-      return /pasta_3/.test(e.textContent || '') && b.top > ar.top + 4 && b.bottom < ar.bottom - 4; });
-    if (!r) return null; const b = r.getBoundingClientRect();
-    return { x: Math.round(b.left + 40), y: Math.round(b.top + b.height / 2), name: r.textContent.trim() }; })()`);
+      return b.top > ar.top + 4 && b.bottom < ar.bottom - 4; });
+    if (!cand.length) return null;
+    const r = cand.find((e) => /pasta_3/.test(e.textContent || '')) || cand[0];
+    const b = r.getBoundingClientRect();
+    return { x: Math.round(b.left + 40), y: Math.round(b.top + b.height / 2),
+             name: r.textContent.trim(), emBanda: cand.length }; })()`);
   if (rowPt) {
     await cdp("Input.dispatchTouchEvent", { type: 'touchStart', touchPoints: [{ x: rowPt.x, y: rowPt.y, id: 77 }] });
     await sleep(60);
@@ -5614,6 +5630,13 @@ if (want("groups")) {
     const tick = () => { out.push({ ms: Math.round(performance.now() - t0), h: b.offsetHeight,
                                     w: document.getElementById('sidebar').clientHeight,
                                     t: Math.round(s0.getBoundingClientRect().top),
+                                    // the animation's own last keyframe: the height it is
+                                    // driving towards, read from the effect, not sampled
+                                    kH: (() => { const an = b.getAnimations(); if (!an.length) return null;
+                                      const kf = an[an.length - 1].effect.getKeyframes();
+                                      const v = kf[kf.length - 1].height;
+                                      return v === undefined ? null : Math.round(parseFloat(v)); })(),
+                                    na: b.getAnimations().length,
                                     r: b.classList.contains('rolling') ? 1 : 0 });
       if (performance.now() - t0 < 1500) requestAnimationFrame(tick); else res(out); };
     requestAnimationFrame(tick); })`;
@@ -5649,7 +5672,7 @@ if (want("groups")) {
     const rest = await ev(`(() => { const b = document.getElementById('${id}Body');
       return { top: Math.round(b.querySelector('section').getBoundingClientRect().top),
                tf: getComputedStyle(b).transform, roll: b.classList.contains('rolling'),
-               h: b.offsetHeight }; })()`);
+               h: b.offsetHeight, anims: b.getAnimations().length }; })()`);
     // the user's own metric: how many pixels of the clip the reader is handed PER FRAME — and
     // only while the edge is INSIDE the sidebar's window, because the part of the travel under
     // the fold is allowed to be fast (that is the fix, not a bug). A front-loaded easing used to
@@ -5675,21 +5698,29 @@ if (want("groups")) {
     const mono = roll.slice(1).every((f, i) => f.t === roll[i].t || Math.sign(f.t - roll[i].t) === dir);
     const grows = roll.length > 2 && (wantOpen
       ? roll[roll.length - 1].h > roll[1].h + 20 : roll[roll.length - 1].h < roll[1].h - 20);
-    const o = { inView: before.inView, travel, mono, grows, dur, peak, peakOff, taller, tailFast, restH: rest.h, restTop: rest.top, beforeTop: before.top, restTf: rest.tf, restRoll: rest.roll };
-    console.log(`  visivel ${label}: caixa ${roll.map((f) => f.h).join(' ')} | topo da 1a secao ${roll.map((f) => f.t).join(' ')} (percorre ${travel}px, monotono ${mono}, durou ${dur}ms, pico na janela ${peak}px/frame, fora ${peakOff}) | ${JSON.stringify(o)}`);
+    // The handoff must be SILENT: the height the ANIMATION says it will reach, and the height
+    // CSS gives afterwards, are the same box (1 px of slack for rounding) — and nothing pins
+    // it: no .rolling, no transform, no animation left holding it. This replaced «|settled
+    // edge − last SAMPLED edge| <= 1 px», which was a phase-sensitive instant: when the body
+    // is taller than the window the tail slice runs at 3x, so an rAF sample legitimately lands
+    // one slice short of the end (measured 2026-11-27: last sample 623px while the keyframe and
+    // the settled box were both 768px — the app never snapped, the sampler did; that term went
+    // red alone for the first time the day a caption was added above the folder list and this
+    // body grew ~50px). The edge pair is printed in the object, so a drift stays visible
+    // without being charged to the app.
     const lastFrame = roll.length ? roll[roll.length - 1].t : before.top;
+    const keyH = roll.length ? (roll[roll.length - 1].kH ?? null) : null;
+    const handoffSilent = keyH !== null && Math.abs(rest.h - keyH) <= 1;
+    const o = { inView: before.inView, travel, mono, grows, dur, peak, peakOff, taller, tailFast, restH: rest.h, restTop: rest.top, beforeTop: before.top, restTf: rest.tf, restRoll: rest.roll, keyH, handoffSilent, edgePair: [rest.top, lastFrame], anims: rest.anims };
+    console.log(`  visivel ${label}: caixa ${roll.map((f) => f.h).join(' ')} | topo da 1a secao ${roll.map((f) => f.t).join(' ')} (percorre ${travel}px, monotono ${mono}, durou ${dur}ms, pico na janela ${peak}px/frame, fora ${peakOff}; a animação acaba em ${keyH}px, a caixa estabilizada tem ${rest.h}px; topo estabilizado ${rest.top} vs última amostra ${lastFrame}) | ${JSON.stringify(o)}`);
     return { label, wantOpen, inView: before.inView, restTop: rest.top, beforeTop: before.top,
-             travel, mono, grows, dur, peak, peakOff, taller, tailFast, restTf: rest.tf, restRoll: rest.roll,
-             // the handoff must be silent: on an open group the settled edge is where the last
-             // frame of the roll put it (no snap when the animation is cancelled), the box is
-             // sized by CSS, and nothing pins it — no .rolling, no transform left behind. A shut
-             // body has no edge to compare (a hidden rect is 0), so its claim is the box.
+             travel, mono, grows, dur, peak, peakOff, taller, tailFast, restTf: rest.tf, restRoll: rest.roll, keyH, handoffSilent, restH: rest.h,
+             // A shut body has no edge to compare (a hidden rect is 0), so its claim is the box.
              ok: before.inView && travel >= 6 && mono && grows
-                 && (wantOpen
-                     ? rest.h > 200 && Math.abs(rest.top - lastFrame) <= 1
-                     : rest.h === 0)
+                 && (wantOpen ? rest.h > 200 : rest.h === 0)
+                 && handoffSilent
                  && dur >= DUR_MIN && dur <= DUR_MAX && peak <= GROUP_PEAK_MAX && tailFast
-                 && restTfOk(rest) && !rest.roll };
+                 && restTfOk(rest) && !rest.roll && rest.anims === 0 };
   };
   // the shift must be GONE when the roll is over: a pinned translateY would sit the whole group
   // 10px out of place until something else repainted it
@@ -5767,6 +5798,14 @@ if (want("groups")) {
   const motionOk = trA.ok && trB.ok && trC.ok && trD.ok && travelS >= 6 && speedOk && handoverOk
     && GROUP_PEAK_MAX > 0 && trA.peak <= GROUP_PEAK_MAX && trC.peak <= GROUP_PEAK_MAX
     && trA.taller && trA.tailFast;
+  // the verdict is a long conjunction, so it prints its terms (a bare motionOk=false says
+  // nothing about which claim moved)
+  console.log(`  motionOk por partes    : okA=${trA.ok} okB=${trB.ok} okC=${trC.ok} okD=${trD.ok}`
+    + ` travelS=${travelS} speedOk=${speedOk} handover=${handoverOk}`
+    + ` peakA=${trA.peak}<=${GROUP_PEAK_MAX} peakC=${trC.peak}<=${GROUP_PEAK_MAX}`
+    + ` tallerA=${trA.taller} tailFastA=${trA.tailFast} (off=${trA.peakOff} vs ${Math.round(trA.peak * 1.25)})`
+    + ` handoffA=${trA.handoffSilent} (keyframe ${trA.keyH}px vs caixa ${trA.restH}px)`);
+  console.log(`        objectos crus: A=${JSON.stringify(trA)} B=${JSON.stringify(trB)} C=${JSON.stringify(trC)} D=${JSON.stringify(trD)}`);
   // the token exists with BOTH values (this harness reports hover:none everywhere, so a
   // media-only assertion would be a claim about the harness, not about the app)
   const cssTxt = readFileSync(path.join(ROOT, "static", "app.css"), "utf8");
@@ -7273,6 +7312,212 @@ if (want("windows")) {
   // act on: the same lesson the `net` scenario learned the hard way)
   console.log(`  flags up/echo/img/own/who/steer/stream: ${[okUp, echoB, imgB, ownA, whoOk, steerOk, streamOk].join('/')}`);
   console.log(`  ${okUp && echoB && imgB && ownA && whoOk && steerOk && streamOk ? "OK — a prompt typed in one window lands in the other with its images and the same header words, the sender never gets a second copy, a steer keeps its own words, and pi's stream reaches every window (take over on the other device without a refresh)" : "PROBLEM — echo missing/doubled, images lost, header words disagree, or a window is not seeing the turn"}`);
+}
+
+if (want("favs")) {
+  // The reader's own folders. What the feature lives on is a PAIR, and both halves are
+  // asserted: the list is the SERVER's (config.json inside the sandbox, re-adopted after
+  // a real page reload — so nothing in localStorage is carrying it), and the page is
+  // only ever what the last answer said. Plus the doors: the star of the folder you are
+  // IN, a favourite row that navigates AND lines the panel up, an ✕ that removes the
+  // star and never the folder, a caption that does not exist when there is nothing to
+  // show, a folder that outlived its own star, and a path that survives a language
+  // swap because it is not chrome we draw.
+  const FD = path.join(box, 'favproj');
+  const A = path.join(FD, 'alfa'), B = path.join(FD, 'bravo'), GONE = path.join(FD, 'sumiu');
+  for (const d of [A, B, GONE]) mkdirSync(d, { recursive: true });
+  for (let i = 0; i < 6; i++) mkdirSync(path.join(A, 'sub_' + i), { recursive: true });
+  const cfgNow = () => { try { return JSON.parse(readFileSync(path.join(box, 'config.json'), 'utf8')); }
+                         catch (e) { return { favs: 'NO CONFIG IN THE SANDBOX' }; } };
+
+  const favState = `(async () => {
+    const head = document.getElementById('favsHead'), list = document.getElementById('favList');
+    const rows = [...list.querySelectorAll('.entry.fav')];
+    const btn = document.getElementById('favBtn'), prow = document.querySelector('.pathrow');
+    const as = document.getElementById('sidebar'), ar = as.getBoundingClientRect();
+    const hr = document.getElementById('dirsHead').getBoundingClientRect();
+    const pr = prow.getBoundingClientRect(), inp = document.getElementById('pathInput').getBoundingClientRect();
+    const bb = btn.getBoundingClientRect();
+    const sys = [...chat.querySelectorAll('.msg.system')];
+    return { pressed: btn.getAttribute('aria-pressed'), btnLbl: btn.getAttribute('aria-label'),
+             lblIsOurs: btn.getAttribute('aria-label') === T('fav_add')
+                     || btn.getAttribute('aria-label') === T('fav_remove'),
+             rows: rows.length, paths: rows.map((r) => r.dataset.path),
+             cur: rows.map((r) => r.getAttribute('aria-current')),
+             xLbl: rows.map((r) => { const b = r.querySelector('.favx'); return b && b.getAttribute('aria-label'); }),
+             count: document.getElementById('favCount').textContent,
+             headHidden: head.hidden, listHidden: list.hidden,
+             favsHead: head.querySelector('[data-i18n]').textContent, wantFavs: T('favs'),
+             nowHead: document.getElementById('dirNowHead').textContent, wantNow: T('dir_now'),
+             wantX: T('fav_remove'),
+             pathInput: document.getElementById('pathInput').value,
+             dirRows: document.querySelectorAll('#dirList .entry').length,
+             align: Math.round(hr.top - ar.top), st: Math.round(as.scrollTop),
+             max: Math.round(as.scrollHeight - as.clientHeight),
+             rowH: Math.round(pr.height), inpH: Math.round(inp.height), btnW: Math.round(bb.width),
+             btnInside: bb.left >= pr.left - 1 && bb.right <= pr.right + 1
+                     && bb.top >= pr.top - 1 && bb.bottom <= pr.bottom + 1,
+             padRight: getComputedStyle(prow).paddingRight,
+             docX: Math.round(document.documentElement.scrollWidth - window.innerWidth),
+             lastNotice: sys.length ? sys[sys.length - 1].textContent.trim().slice(-String(T('srv_nonexistent')).length) : null,
+             wantGone: T('srv_nonexistent') };
+          })()`;
+  const read = () => ev(favState, true);
+  const goTo = async (p) => {
+    await ev(`(async () => { const f = document.getElementById('pathInput');
+      f.value = ${JSON.stringify(p)}; document.getElementById('goBtn').click();
+      await new Promise((r) => setTimeout(r, 900)); return 1; })()`);
+    await sleep(250);
+  };
+  // a tap at the element's OWN centre, established after the panel is lined up (a point
+  // measured while the section is scrolled away lands on some other row — the trap the
+  // sidebar scenario documents)
+  const tapEl = async (sel) => {
+    await ev(`revealDirPanel(); 1`); await sleep(200);
+    const pt = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)});
+      if (!e) return { err: 'no such element' };
+      const b = e.getBoundingClientRect();
+      if (b.top < 4 || b.bottom > window.innerHeight - 4) return { err: 'offscreen ' + Math.round(b.top) + '/' + Math.round(b.bottom) };
+      return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`, true);
+    if (!pt || pt.x === undefined) return pt || { err: 'no point' };
+    await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pt.x, y: pt.y, id: 31 }] });
+    await sleep(70);
+    await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sleep(500);
+    return pt;
+  };
+  const tapRow = async (p, alignFirst) => {   // the row's TEXT column, never its right end
+    if (alignFirst !== false) { await ev(`revealDirPanel(); 1`); await sleep(200); }
+    const pre2 = await ev(`(() => { const a = document.getElementById('sidebar');
+        const hr = document.getElementById('dirsHead').getBoundingClientRect(), ar = a.getBoundingClientRect();
+        return { st: Math.round(a.scrollTop), align: Math.round(hr.top - ar.top) }; })()`);
+    console.log('    (tapRow: o painel mesmo antes do toque=' + JSON.stringify(pre2) + ')');
+    const pt = await ev(`(() => { const r = [...document.querySelectorAll('#favList .entry.fav')]
+        .find((e) => e.dataset.path === ${JSON.stringify(p)});
+      if (!r) return { err: 'no such favourite row' };
+      const b = r.getBoundingClientRect();
+      if (b.top < 4 || b.bottom > window.innerHeight - 4) return { err: 'offscreen' };
+      return { x: Math.round(b.left + 30), y: Math.round(b.top + b.height / 2) }; })()`, true);
+    if (!pt || pt.x === undefined) return pt || { err: 'no point' };
+    await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pt.x, y: pt.y, id: 33 }] });
+    await sleep(70);
+    await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sleep(700);
+    const post2 = await ev(`(() => { const a = document.getElementById('sidebar');
+        const hr = document.getElementById('dirsHead').getBoundingClientRect(), ar = a.getBoundingClientRect();
+        return { st: Math.round(a.scrollTop), align: Math.round(hr.top - ar.top) }; })()`);
+    console.log('    (tapRow: logo a seguir ao toque=' + JSON.stringify(post2) + ')');
+    return pt;
+  };
+
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(350);
+  await ev(`openSidebar(false); 1`); await sleep(300);
+  await goTo(A);
+  const s0 = await read();
+  const tStar = await tapEl('#favBtn');
+  const s1 = await read();
+  const cfg1 = cfgNow();
+  // the narrow tier: a path this long must be cut with an ellipsis, never grow the page
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(350);
+  const sNarrow = await read();
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(350);
+  // the reload: the server still knows it, the page knew nothing
+  await ev(`location.reload(); 1`);
+  const back = await pageReady("favs");
+  let bootWait = 0, bootDir = null;
+  while (bootWait < 10) { bootDir = await ev(`document.getElementById('pathInput').value`);
+    if (bootDir === A) break; await sleep(300); bootWait++; }
+  await ev(`openSidebar(false); revealDirPanel(); 1`); await sleep(400);
+  const s2 = await read();
+  const cfg2 = cfgNow();
+  // the boot browse may have landed on the RUNNING bridge's folder (that is the app's
+  // rule: the running pi wins over storage), so the star's own state is read after
+  // going back into the favourite — the point is that the page re-derives it from the
+  // server's answer, with nothing of its own kept across the reload
+  await goTo(A);
+  const s2b = await read();
+  await goTo(B);
+  const tStar2 = await tapEl('#favBtn');
+  const s3 = await read();
+  // the alignment guard must START from a panel that is NOT aligned, or a navigation
+  // that never lines it up still reads as aligned (measured: with the panel already
+  // aligned by the previous navigation, MUT U-B — browse() without fromUser — left every
+  // flag green). Establish the misalignment, assert it, then navigate.
+  const pre = await ev(`(() => { const as = document.getElementById('sidebar');
+    as.scrollTop = 0;
+    const ar = as.getBoundingClientRect(), hr = document.getElementById('dirsHead').getBoundingClientRect();
+    return { st: Math.round(as.scrollTop), align: Math.round(hr.top - ar.top),
+             max: Math.round(as.scrollHeight - as.clientHeight) }; })()`);
+  await sleep(250);
+  const tRowA = await tapRow(A, false);   // from the MISALIGNED panel above, no repair
+  const s4 = await read();
+  await ev(`revealDirPanel(); 1`); await sleep(250);
+  const s4b = await read();
+  const tXB = await tapEl(`#favList .entry.fav[data-path=${JSON.stringify(B)}] .favx`);
+  const s5 = await read();
+  const bAlive = existsSync(B);
+  await goTo(GONE);
+  const tStar3 = await tapEl('#favBtn');
+  const sG = await read();
+  rmSync(GONE, { recursive: true, force: true });
+  const tRowG = await tapRow(GONE);
+  const s6 = await read();
+  const tXGone = await tapEl(`#favList .entry.fav[data-path=${JSON.stringify(GONE)}] .favx`);
+  const s7 = await read();
+  // a language swap: the CAPTIONS and the control names follow it, the PATH does not
+  await ev(`(() => { const s = document.getElementById('langSel'); s.value = 'pt'; s.onchange(); return s.value; })()`);
+  await sleep(400);
+  const sPt = await read();
+  await ev(`(() => { const s = document.getElementById('langSel'); s.value = 'en'; s.onchange(); return s.value; })()`);
+  await sleep(300);
+  const tXA = await tapEl(`#favList .entry.fav[data-path=${JSON.stringify(A)}] .favx`);
+  const s8 = await read();
+  const cfgEnd = cfgNow();
+  await ev(`openSidebar(false) === undefined; 1`); await sleep(250);
+
+  const starOk = s0 && s1 && s0.rows === 0 && s0.headHidden && s1.pressed === 'true'
+    && s1.rows === 1 && s1.paths[0] === A && s1.count === ' (1)' && !s1.headHidden
+    && s1.cur[0] === 'true' && s1.lblIsOurs && JSON.stringify(cfg1.favs) === JSON.stringify([A]);
+  const persistOk = back && s2.rows === 1 && s2.paths[0] === A
+    && JSON.stringify(cfg2.favs) === JSON.stringify([A]);
+  const restarOk = s2b.pressed === 'true' && s2b.cur[0] === 'true';   // re-derived, not cached
+  const sortOk = s3.rows === 2 && s3.paths.join('|') === [A, B].sort((x, y) =>
+                   String(x).toLowerCase() < String(y).toLowerCase() ? -1 : 1).join('|');
+  const navOk = s4.pathInput === A && s4.dirRows >= 7 && s4.cur.includes('true');
+  // s4, NOT s4b: the read right after the tap is the app's own doing; s4b was aligned by
+  // the harness, so reading the verdict there measured my own act (found by MUT U-B:
+  // with the row's click stripped of `true`, the guard stayed green on s4b)
+  const alignOk = Math.abs(s4.align) <= 3 || s4.st >= s4.max;
+  const preMisaligned = Math.abs(pre.align) > 40 || pre.st >= pre.max;  // the step's OWN precondition
+  const unstarOk = s5.rows === 1 && s5.paths[0] === A && bAlive && s5.pathInput === A;
+  const goneOk = sG.rows === 2 && s6.rows === 2 && s6.lastNotice === s6.wantGone && s7.rows === 1;
+  const geomOk = s1.rowH === s1.inpH && s1.btnW >= 30 && s1.btnInside
+    && sNarrow.docX <= 0 && sNarrow.padRight === '46px' && s1.padRight === '46px';
+  const langOk = sPt.favsHead === sPt.wantFavs && sPt.nowHead === sPt.wantNow
+    && sPt.xLbl.every((l) => l === sPt.wantX) && sPt.paths[0] === A && sPt.lblIsOurs;
+  const emptyOk = s8.rows === 0 && s8.headHidden && s8.listHidden && s8.count === ''
+    && JSON.stringify(cfgEnd.favs) === '[]';
+  console.log("as pastas do leitor (favoritas): o par servidor / página, e as portas todas");
+  console.log(`  ao entrar na pasta:      ${JSON.stringify(s0)} (want rows=0, headHidden=true)`);
+  console.log(`  estrelar a pasta actual: ${JSON.stringify(tStar)} → ${JSON.stringify({ pressed: s1.pressed, rows: s1.rows, paths: s1.paths, count: s1.count, cur: s1.cur, head: s1.headHidden })}`);
+  console.log(`  config.json no sandbox : ${JSON.stringify(cfg1.favs)} (want só ${A})`);
+  console.log(`  320px de largura:      ${JSON.stringify({ docX: sNarrow.docX, pad: sNarrow.padRight })} (want docX<=0, pad 46px com a gaveta aberta)`);
+  console.log(`  recarregar a página:   pronta=${back} · ${JSON.stringify({ rows: s2.rows, paths: s2.paths, configNoDisco: cfg2.favs, ondeOarranqueParou: bootDir, esperou: bootWait })} (want a mesma lista; a estrela lida de novo: ${JSON.stringify({ pressed: s2b.pressed, cur: s2b.cur })})`);
+  console.log(`  duas favoritas:        ${JSON.stringify(s3.paths)}\n    ordem da pagina=${JSON.stringify(s3.paths.join('|'))} ordem do servidor=${JSON.stringify([A, B].sort((x, y) => String(x).toLowerCase() < String(y).toLowerCase() ? -1 : 1).join('|'))} (want a lista vem do servidor, nao da pagina)`);
+  console.log(`    recarregar esperou ${bootWait} x 300ms pelo browse de arranque; taps: estrela1=${JSON.stringify(tStar)} estrela2=${JSON.stringify(tStar2)} xB=${JSON.stringify(tXB)} linhaA=${JSON.stringify(tRowA)} linhaGone=${JSON.stringify(tRowG)} xGone=${JSON.stringify(tXGone)} xA=${JSON.stringify(tXA)}`);
+  console.log(`  tocar numa favorita:   ${JSON.stringify({ pathInput: s4.pathInput, dirRows: s4.dirRows, cur: s4.cur })} (want navegar e a linha marcada)`);
+  console.log(`  o painel alinhado:     antes ${JSON.stringify(pre)} → depois do toque (o que a página fez sozinha) ${JSON.stringify({ align: s4.align, st: s4.st, max: s4.max })}; alinhado à mão: ${JSON.stringify({ align: s4b.align, st: s4b.st, max: s4b.max })} (want antes longe do topo, depois colado)`);
+  console.log(`  ✕ duma favorita:       ${JSON.stringify({ rows: s5.rows, paths: s5.paths, pathInput: s5.pathInput })} · a pasta continua em disco: ${bAlive} (want a estrela fora, a pasta intacta, sem navegar)`);
+  console.log(`  favorita que sumiu:    ${JSON.stringify({ depoisDeEstrelar: sG.rows, linha: s6.lastNotice, queria: s6.wantGone, linhaAinda: s6.rows })}`);
+  console.log(`  geometria:             linha ${s1.rowH}px vs campo ${s1.inpH}px · botão ${s1.btnW}px dentro ${s1.btnInside} · padding ${s1.padRight}`);
+  console.log(`  troca de idioma:       «${sPt.favsHead}»/«${sPt.wantFavs}» · «${sPt.nowHead}»/«${sPt.wantNow}» · ✕=${JSON.stringify(sPt.xLbl)} · caminho=${JSON.stringify(sPt.paths[0])}`);
+  console.log(`  depois do ✕ do sumiu:  ${JSON.stringify({ rows: s7.rows, paths: s7.paths })}`);
+  console.log(`  última fora:           ${JSON.stringify({ rows: s8.rows, head: s8.headHidden, lista: s8.listHidden, count: s8.count })} · config no fim=${JSON.stringify(cfgEnd.favs)}`);
+  console.log(`  flags estrelar/persistir/estrelaOrdem/navegar/alinhar(ponto de partida ${preMisaligned ? 'certo' : 'HARNESS'})/desestrelar/sumiu/geometria/idioma/vazio: ${[starOk, persistOk, restarOk, sortOk, navOk, alignOk, unstarOk, goneOk, geomOk, langOk, emptyOk].join('/')}`);
+  console.log(`  ${starOk && persistOk && restarOk && sortOk && navOk && alignOk && unstarOk && goneOk && geomOk && langOk && emptyOk ? "OK — a lista é do servidor (config.json, e sobrevive a um recarregar real), a estrela é da pasta onde se está e é re-derivada depois de recarregar, uma favorita navega e alinha o painel, o ✕ tira a estrela e nunca a pasta, uma pasta que sumiu diz-se na língua da página, e sem favoritos não há legenda nenhuma" : "PROBLEM — alguma das dez (ver flags acima)"} `);
 }
 
 if (want("push")) {

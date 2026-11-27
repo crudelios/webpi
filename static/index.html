@@ -212,7 +212,27 @@
                  above names the GROUP, not the box, so the box carries its own name -->
             <input id="pathInput" type="text" spellcheck="false" data-i18n-tt="path_hint" aria-label="Directory path">
             <button id="goBtn" data-i18n="go">Ir</button>
+            <!-- ONE star for the whole section: the folder you are IN is the only thing
+                 you can star from here, and the server already handed us a canonical path
+                 for it (`_browse` realpaths), so what we store can never drift behind a
+                 symlink. Icon-only like #sendBtn/#navBtn: the WORD is state-dependent
+                 («Estrelar» vs «Tirar dos favoritos»), so app.js owns it via ariaLbl and
+                 this button must NOT carry data-i18n. The glyph is drawn (viewBox 20u at
+                 20 CSS px: scale exactly 1, every coordinate a multiple of 0.5, the ink
+                 centroid landed on the box centre) — the filled state is the same path
+                 with fill, see #favBtn[aria-pressed=true] in app.css. -->
+            <button id="favBtn" aria-pressed="false" title="Star this folder" aria-label="Star this folder"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5 11.5 7.5 17 7.5 13 11 14.5 16 10 13 5.5 16 7 11 3 7.5 8.5 7.5 Z"/></svg></button>
           </div>
+          <!-- Two captions, one list each: the reader's own folders, then the folder we
+               are in. The count is a SEPARATE node (data-i18n writes textContent, so a
+               count baked into the caption would be wiped by the next language swap).
+               Both hide when there are no favourites: chrome for a thing that never
+               happened. The ✕ of the drawer lives over whatever the top edge holds, so
+               .pathrow yields 46px while the drawer is open (app.css) — these captions
+               sit below it and are not affected. -->
+          <h3 class="subhead" id="favsHead"><span data-i18n="favs">Favourites</span><span id="favCount"></span></h3>
+          <div id="favList"></div>
+          <h3 class="subhead" id="dirNowHead" data-i18n="dir_now">Current folder</h3>
           <div id="dirList"></div>
           <div class="actions" style="margin-top:8px">
             <button id="newDirBtn" data-i18n="new_folder">📁＋ Nova pasta</button>

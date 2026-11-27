@@ -108,6 +108,12 @@ const I18N = {
     grp_sessions: 'Sessões', grp_options: 'Opções',
     grp_show_tt: 'Mostrar {what}', grp_hide_tt: 'Esconder {what}',
     go: 'Ir', new_session: '➕ Sessão nova aqui', new_folder: '📁＋ Nova pasta',
+    favs: 'Favoritas', dir_now: 'Diretório atual',
+    fav_add: 'Estrelar esta pasta', fav_remove: 'Tirar dos favoritos',
+    fav_full: 'a lista de favoritas fica-se por {max} pastas; esta não foi adicionada',
+    fav_failed: 'não foi possível guardar as favoritas: {err}',
+    srv_nonexistent: 'esse diretório não existe',
+    srv_permission: 'sem permissão para ler esse diretório',
     bulk_tt: 'mostrar ou esconder as tools e o raciocínio', bulk_hdr: 'Ferramentas e raciocínio',
     bulk_open_tools: 'Expandir todas as tools', bulk_close_tools: 'Fechar todas as tools',
     bulk_open_think: 'Mostrar todo o raciocínio', bulk_close_think: 'Esconder todo o raciocínio',
@@ -227,6 +233,12 @@ const I18N = {
     grp_sessions: 'Sessions', grp_options: 'Options',
     grp_show_tt: 'Show {what}', grp_hide_tt: 'Hide {what}',
     go: 'Go', new_session: '➕ New session here', new_folder: '📁＋ New folder',
+    favs: 'Favourites', dir_now: 'Current folder',
+    fav_add: 'Star this folder', fav_remove: 'Remove from favourites',
+    fav_full: 'the favourites list stops at {max} folders; this one was not added',
+    fav_failed: 'could not save the favourites: {err}',
+    srv_nonexistent: 'that directory does not exist',
+    srv_permission: 'no permission to read that directory',
     bulk_tt: 'show or hide the tools and the reasoning', bulk_hdr: 'Tools and reasoning',
     bulk_open_tools: 'Expand all tools', bulk_close_tools: 'Collapse all tools',
     bulk_open_think: 'Show all reasoning', bulk_close_think: 'Hide all reasoning',
@@ -856,7 +868,7 @@ function fadeBand(which) {
 // folder just created.
 async function browse(path, fromUser) {
   const d = await api('/api/browse' + (path ? '?path=' + encodeURIComponent(path) : ''));
-  if (d.error) return flash(d.error);
+  if (d.error) return flash(friendlyBrowseError(d.error));
   currentDir = d.path;
   $('pathInput').value = d.path;
   saveState({ dir: d.path });
@@ -868,6 +880,20 @@ async function browse(path, fromUser) {
   // directory section, so repainting it moves the head we are lining up with.
   await loadSessions(d.path);
   if (fromUser) revealDirPanel();
+  // the star and the favourite rows both answer to «where are we now»
+  updateFavBtn(); markFavActive();
+}
+// The server's own refusals are English strings in a Portuguese interface, and a
+// favourite that outlived its folder is exactly the case that meets one (the row
+// stays so the reader can un-star it on a phone, so the refusal must be readable).
+// The raw string stays in the console: the log and the console are the instrument.
+const SRV_BROWSE_ERR = { 'nonexistent directory': 'srv_nonexistent',
+                         'no permission': 'srv_permission' };
+function friendlyBrowseError(err) {
+  const key = SRV_BROWSE_ERR[String(err)];
+  if (!key) return err;
+  console.log('browse refused by the server: ' + err);
+  return T(key);
 }
 // line the directory panel up with the top edge of the panel (its own scroller is
 // the aside, in both tiers: on the phone the drawer IS the aside)
@@ -885,6 +911,111 @@ function dirEntry(name, path) {
   el.onclick = () => browse(path, true);   // browsing does not close the drawer; only opening/creating a session does
   return el;
 }
+
+// ══════════ Favourites: the folders the reader starred (server-side) ══════
+// On the SERVER, in config.json, because it was asked for the same user across
+// devices (2026-11-27): the phone and the laptop both reach THIS process, so one
+// list is one list, where a localStorage list would be one per browser. It is not a
+// secret and is not obfuscated: the trust boundary of this app IS the loopback bind,
+// and a page that could read a browser store could call /api/browse and enumerate the
+// disk anyway. A hand-editable file is the point — a list a human can open and fix.
+// The page keeps NO second copy of the truth: LAST_FAVS is only what the last answer
+// said, and the answer comes from /api/status (the poll every window already makes,
+// which is how a star put on one device shows up on the others) or from our own POST.
+let LAST_FAVS = [];              // the server's order; the server sorts and dedupes
+let FAV_POST = false;            // one write at a time: two taps must not interleave
+let FAV_GET = null;              // one poll in flight
+const favKey = (list) => list.join('\n');    // «did the list move?» in one compare
+
+function isFav(path) { return LAST_FAVS.some((p) => p === path); }
+
+function adoptFavs(list) {
+  if (!Array.isArray(list)) return;         // an older bridge says NOTHING (never empties)
+  const next = list.filter((p) => typeof p === 'string' && p.trim());
+  if (favKey(next) !== favKey(LAST_FAVS)) {  // never rebuild rows under the reader's finger
+    LAST_FAVS = next;
+    renderFavs();
+  }
+  updateFavBtn();
+}
+function pollFavs() {
+  if (FAV_GET) return FAV_GET;
+  FAV_GET = api('/api/status')
+    .then((st) => { FAV_GET = null; if (st && !st.error) adoptFavs(st.favs); })
+    .catch(() => { FAV_GET = null; });
+  return FAV_GET;
+}
+async function setFav(path, want) {
+  if (FAV_POST || !path) return;
+  FAV_POST = true;
+  const d = await apiPost('/api/favs', { path, want });
+  FAV_POST = false;
+  if (d && Array.isArray(d.favs)) adoptFavs(d.favs);   // the answer IS the list, not a hint
+  if (d && d.error) {
+    // the server's cap and its refusals are chrome facts about an action, so they are
+    // said in the page's language; the raw string goes to the console for the log trail
+    const known = { 'too many favourites': T('fav_full', { max: 64 }) }[d.error];
+    if (known) warnTemp(known); else warnTemp(T('fav_failed', { err: d.error }));
+    console.log('favs refused by the server: ' + d.error);
+    if (Array.isArray(d.favs)) adoptFavs(d.favs);      // resync what the refusal left behind
+  }
+}
+function updateFavBtn() {
+  const btn = $('favBtn');
+  if (!btn) return;
+  const on = isFav(currentDir);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  ariaLbl(btn, on ? 'fav_remove' : 'fav_add');          // a state-dependent verb: JS owns it
+  btn.title = T(on ? 'fav_remove' : 'fav_add');
+}
+function favRow(path) {
+  const el = document.createElement('div');
+  el.className = 'entry fav';
+  el.dataset.path = path;
+  const star = document.createElement('i');
+  star.className = 'favstar'; star.setAttribute('aria-hidden', 'true');
+  // CLONED from the path row's own star: one owner of that geometry, never a retyped
+  // copy that can drift from it
+  const src = $('favBtn') && $('favBtn').querySelector('svg');
+  if (src) star.appendChild(src.cloneNode(true));
+  const nm = document.createElement('span');
+  nm.className = 'nm'; nm.textContent = path;
+  nm.title = path;                       // the whole path in the tooltip: one line on screen
+  const del = document.createElement('button');
+  del.className = 'favx'; del.type = 'button'; del.textContent = '✕';
+  ariaLbl(del, 'fav_remove');
+  pressAction(del, () => setFav(path, false));   // pointerdown + the swallowed compat click:
+  el.appendChild(star);                          // a tap here must never also open the folder
+  el.appendChild(nm);
+  el.appendChild(del);
+  el.onclick = () => browse(path, true);   // pressAction already keeps the ✕'s tap out of here
+  return el;
+}
+function renderFavs() {
+  const head = $('favsHead'), list = $('favList');
+  if (!head || !list) return;
+  const n = LAST_FAVS.length;
+  $('favCount').textContent = n ? ` (${n})` : '';
+  // no caption at all when there are none: chrome for a thing that never happened
+  head.hidden = !n; list.hidden = !n;
+  list.innerHTML = '';
+  for (const p of LAST_FAVS) list.appendChild(favRow(p));
+  markFavActive();
+}
+// Where you are is said by emphasis, never by renaming the row (the session rows'
+// rule): no text change, because a row that changes width re-wraps a list the reader
+// is scanning. aria-current says it out loud, because a hairline is not a name.
+function markFavActive() {
+  for (const el of ($('favList') ? $('favList').children : [])) {
+    const on = el.dataset.path === currentDir;
+    el.classList.toggle('live', on);
+    if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+  }
+}
+$('favBtn').onclick = () => setFav(currentDir, !isFav(currentDir));
+renderFavs();                    // an empty list hides its own caption from the first paint
+updateFavBtn();                  // and the star's NAME follows the stored language at boot
+
 let LAST_SESSIONS = { cwd: '', sessions: [] };   // cached: a language switch redraws without a fetch
 async function loadSessions(cwd) {
   $('sessCount').textContent = '';               // a count of the PREVIOUS directory is a lie
@@ -1133,6 +1264,10 @@ function sessionReady() {          // session launched and process alive
   postCommand({type: 'get_commands'}, r => { if (r.success) commands = r.data.commands || []; });
 }
 function refreshState() {
+  // the reader's folders come along with the state question: one more GET on a page
+  // that is already asking what is true, and it is what makes a star put on another
+  // device appear here (the server holds the list, the page never caches it)
+  pollFavs();
   const sentAt = Date.now();     // when the poll left, for the staleness rule below
   postCommand({type: 'get_state'}, r => {
     if (!r.success) return;
@@ -5546,6 +5681,7 @@ const LANGS = [['en', '🇬🇧 English'], ['pt', '🇵🇹 Português']];
     applyGroups();          // same reason: each group's tooltip names what it shows or hides
     updateStatus(...LAST_ST);   // rewrites status/dynamic labels in the new language
     renderSessions();           // session rows bake their tooltips: redraw them from the cache
+    renderFavs(); updateFavBtn();   // favourite rows bake the ✕'s name and the star's too
     labelFrontier();            // the top marker bakes its label too
     updateAttachUI();           // the chip tooltips and the 📎 title bake theirs
     updateSendBtn();            // so does the icon button's tooltip (words live only there now)

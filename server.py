@@ -81,6 +81,98 @@ def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}")
 
 
+# ══════════ Favourites: the folders the reader starred (server-side) ══════════
+# Stored on the server because it was asked for the same user across devices
+# (2026-11-27): the phone and the laptop both talk to THIS process, so one list is
+# the same list everywhere, where a localStorage list would be one per browser.
+# INSIDE config.json, in the open, next to the other keys, and deliberately not
+# obfuscated: the trust boundary of this app IS the loopback bind, and any page
+# that could read a browser store could also call /api/browse and enumerate the
+# disk (that route is deliberately unconstrained). A hand-editable file is the
+# point: a list a human can open and fix.
+# The write is read-modify-write from the FILE, never from the in-memory CONFIG:
+# CONFIG is *normalized* (paths expanded, defaults filled), so writing it back
+# would rewrite the user's file in our shape and could eat an edit made while the
+# server ran. Only the "favs" key is replaced. The new file is written next to it
+# and os.replace()d, so a crash mid-write leaves a config, never half of one, and
+# the original mode is preserved (a brand new one is 0600).
+# A hand edit lands on the next status poll: the cache below is keyed on the file's
+# mtime, which makes the reader's own text editor a first-class writer.
+CONFIG_PATH = BASE_DIR / "config.json"
+FAVS_MAX = 64            # a list this long is a mistake, not a preference
+FAVS_LOCK = threading.Lock()
+_favs_cache, _favs_mtime = None, None
+
+
+def norm_favs(paths):
+    """The one door that shapes the list: strings only, deduped by realpath, sorted
+    case-insensitively (the folder list's own comparator), capped at FAVS_MAX."""
+    seen, out = {}, []
+    for p in paths if isinstance(paths, list) else []:
+        if not isinstance(p, str) or not p.strip():
+            continue
+        full = os.path.realpath(p)
+        if full in seen:
+            continue
+        seen[full] = True
+        out.append(full)
+    out.sort(key=lambda p: p.lower())
+    return out[:FAVS_MAX]
+
+
+def favs_from_disk():
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    except (OSError, ValueError):
+        return []        # no config yet, or a hand edit that broke it: an empty
+    return norm_favs(cfg.get("favs") if isinstance(cfg, dict) else None)
+                         # list, never a page that answers nothing
+
+
+def current_favs():
+    """What /api/status answers: cached, keyed on the file's mtime — because the
+    reader editing config.json by hand IS a supported way to change this list."""
+    global _favs_cache, _favs_mtime
+    try:
+        m = os.stat(CONFIG_PATH).st_mtime_ns
+    except OSError:
+        m = None
+    if _favs_cache is None or m != _favs_mtime:
+        _favs_cache, _favs_mtime = favs_from_disk(), m
+    return _favs_cache
+
+
+def write_favs(paths):
+    """Read-modify-write (see the block above). Raises on a config file we cannot
+    parse: rebuilding it from memory would lose everything in it, so the human
+    fixes the file and we say so in the log and in the answer."""
+    global _favs_cache, _favs_mtime
+    cfg, mode = {}, 0o600
+    try:
+        mode = os.stat(CONFIG_PATH).st_mode & 0o777
+    except FileNotFoundError:
+        pass
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
+            loaded = json.load(fh)
+        if isinstance(loaded, dict):
+            cfg = loaded
+        else:
+            raise ValueError("config.json is not an object")
+    except FileNotFoundError:
+        pass                      # the first favourite creates the file
+    cfg["favs"] = paths
+    tmp = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    os.chmod(tmp, mode)
+    os.replace(tmp, CONFIG_PATH)
+    _favs_cache, _favs_mtime = paths, os.stat(CONFIG_PATH).st_mtime_ns
+    return paths
+
+
 # The client beats every 5s: a frozen page stops beating, a killed renderer never
 # beats again — and the gap is visible *here*, where our own timers are not.
 # one entry per window, keyed by the page's own CLIENT_ID (the same id the
@@ -967,6 +1059,11 @@ class Handler(BaseHTTPRequestHandler):
                 # "off" / "on" / "missing-openssl-or-key": the state must be
                 # readable, never a bell that quietly stopped existing
                 "push": PUSH.status(),
+                # the reader's own folders: on the status route because that is the
+                # poll every window already makes — so a star put on one device
+                # appears on the others without anyone asking, and the page never
+                # caches a second copy of the truth
+                "favs": current_favs(),
             })
         if route == "/api/browse":
             path = (self._query().get("path") or [str(Path.home())])[0]
@@ -1019,6 +1116,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/mkdir": return self.on_mkdir(body)
         if route == "/api/stop": return self.on_stop(body)
         if route == "/api/delete_session": return self.on_delete_session(body)
+        if route == "/api/favs": return self.on_favs(body)
 
         self._json({"error": "not found"}, 404)
 
@@ -1126,6 +1224,51 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "path": full})
         except OSError as exc:
             return self._json({"error": str(exc.strerror or exc)}, 400)
+
+    def on_favs(self, body):
+        """The two verbs of the favourites list: star a folder, un-star it.
+
+        The guards: a string of a sane size with no control characters (it lands in
+        a JSON file a human reads), an absolute path after expanduser, and a real
+        directory — never store what we cannot browse into. NOTHING is confined
+        here and that is deliberate, in the same family as /api/browse and
+        /api/mkdir: this writes one key of our own config file, and the routes that
+        reach anywhere the process can already exist. The trust boundary is the
+        loopback bind plus Host/Origin, and those ran before this line."""
+        path = body.get("path")
+        want = bool(body.get("want"))
+        if not isinstance(path, str) or not path.strip() or len(path) > 4096 \
+                or any(ord(c) < 32 or ord(c) == 0x7f for c in path):
+            return self._json({"error": "invalid path", "favs": current_favs()}, 400)
+        if not os.path.isabs(os.path.expanduser(path.strip())):
+            # a relative path is resolved against the SERVER's cwd, which is not a
+            # place the reader was ever looking at — refuse rather than guess
+            return self._json({"error": "absolute path required",
+                               "favs": current_favs()}, 400)
+        full = os.path.realpath(os.path.expanduser(path.strip()))
+        # «is it a directory» guards only EARNING a star. Taking one away may never
+        # require the folder to exist: a favourite that outlived its folder keeps its
+        # row precisely so the reader can un-star it from a phone (measured on the
+        # first run of --scenario favs: with the guard in front of both verbs, the ✕
+        # of a gone folder answered 400 and the row was impossible to remove).
+        if want and not os.path.isdir(full):
+            return self._json({"error": "not a directory", "favs": current_favs()}, 400)
+        try:
+            with FAVS_LOCK:
+                favs = [p for p in favs_from_disk() if os.path.realpath(p) != full]
+                if want:
+                    if len(favs) >= FAVS_MAX:
+                        return self._json({"error": "too many favourites",
+                                           "favs": favs}, 400)
+                    favs = write_favs(norm_favs(favs + [full]))
+                else:
+                    favs = write_favs(norm_favs(favs))
+        except (OSError, ValueError) as exc:
+            log(f"favs: NOT written ({exc})")
+            return self._json({"error": "could not write config",
+                               "favs": current_favs()}, 500)
+        log(f"favs: {'add' if want else 'remove'} {full} -> {len(favs)}")
+        return self._json({"ok": True, "path": full, "favs": favs})
 
     def on_stop(self, body):
         BRIDGE.stop()
