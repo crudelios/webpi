@@ -148,7 +148,7 @@ not a promise:
 | tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
-| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · favs 25 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), a favourite navigates, an ✕ removes the star not the folder, and none means no caption |
+| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · favs 26 · net 25 | 16–26 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), a favourite navigates, an ✕ removes the star not the folder, and none means no caption |
 | push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu · the reader's favourite folders: the list is the SERVER's (a real reload re-adopts it from config.json), the star is the folder you are IN, a favourite navigates AND lines the panel up, an ✕ removes the star and never the folder, and with none there is no caption |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
@@ -177,7 +177,7 @@ not a promise:
   and when the favourites probe `favs` joined it the same day (24 s — it really reloads the
   page and really taps the drawer; `all` 270→291 s, 27→28 guards; the `side` fixture grew the
   same day and re-measured at the same 22 s; `favs` grew its row-geometry probe the next day,
-  24→25 s, with `all` re-measured at the same 291 s):
+  24→26 s, with `all` re-measured at the same 291 s):
   **`core` = 93 s (14 guards), `all` = 291 s (28 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
