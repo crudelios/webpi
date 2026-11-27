@@ -903,6 +903,22 @@ function revealDirPanel() {
   const box = head.getBoundingClientRect();
   if (box.height === 0) return;          // the group is shut: nothing to line up
   sc.scrollTop += box.top - sc.getBoundingClientRect().top;
+  // The drawer's ✕ rides over the panel's TOP edge, and its press beats anything under it
+  // (that is the user's rule since 2026-11-27, not a reservation of width: see app.css).
+  // So the landing state must not put a control under the circle: aligning the caption with
+  // the edge left the PATH ROW immediately under it, and tapping the star closed the drawer
+  // instead of starring (measured: the row at y 24..63, the fixed ✕ at 12..50; the star at
+  // x 283..319, the ✕ at 280..318 — the ✕ on top). The nudge is one comparison against the
+  // ✕'s own bottom and only ever moves DOWN, so the caption stays readable at the edge and
+  // the row starts below the circle. At the wide tier the ✕ is display:none: no nudge.
+  const x = $('closeMenu'), row = document.querySelector('.pathrow');
+  if (x && row && getComputedStyle(x).display !== 'none') {
+    // DOWN means LESS scroll (the head ends up below the edge, with its own section's
+    // padding above it) — and never below 0, which would un-scroll the panel out of the
+    // directories section altogether.
+    const need = x.getBoundingClientRect().bottom + 6 - row.getBoundingClientRect().top;
+    if (need > 0) sc.scrollTop = Math.max(0, sc.scrollTop - need);
+  }
 }
 function dirEntry(name, path) {
   const el = document.createElement('div');

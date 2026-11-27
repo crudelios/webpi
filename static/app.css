@@ -1318,13 +1318,19 @@
     /* the X mirrors the panel with the very same class+transform machinery
        (keyframes kept restarting on every state change and fighting drags) */
     aside#sidebar.open ~ #closeMenu:not(.ghost) { transform: translateX(0); }
-    /* The ✕ is anchored to the panel and takes no space, so it floats over whatever
-       the panel's TOP edge holds — and since a folder change lines the directory
-       panel up with that edge, what it covers is the path row: its «Ir» button used
-       to sit under a 38px circle (measured at 390px: the ✕ spans x 279..317, the
-       button ended at 319). The row steps aside by the ✕'s own band while the drawer
-       is open; the section's 12px padding is untouched, so nothing else moves. */
-    aside#sidebar.open .pathrow { padding-right: 46px; }
+    /* The ✕ rides OVER the panel's content, on purpose, and since 2026-11-27 the content
+       no longer steps aside for it. What used to live here was `padding-right: 46px` on the
+       path row, and it was measured to be the wrong shape of answer: it is paid at EVERY
+       scroll position of the drawer while the ✕ is over the path row only in a narrow window
+       (measured aligned: row y 24..63 against the fixed ✕ at y 12..50), and it never covered
+       the places where the ✕ DOES pass over controls — the Sessions group head at scrollTop 0
+       and a folder row at the panel's bottom (`elementsFromPoint` at the ✕'s centre: the ✕
+       first, `div.entry` under it). The rule the user set instead: the sidebar's content may
+       all take the whole width, and a press on the ✕ must always beat what is under it. That
+       is stacking order, not a reservation — z-index 45 over the panel's 40 — and `side` owns
+       it: the pilha at the ✕'s centre at three scroll positions, a real tap there that closes
+       the drawer instead of opening the folder under it, and the path row spanning its
+       section's content box at both tiers. */
     #dirList, #sessionList { max-height: none; }
     .msg { max-width: 92%; }
     button, input, select, textarea { font-size: 16px; } /* prevents iOS auto-zoom on focus */

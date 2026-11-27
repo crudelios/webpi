@@ -5304,7 +5304,11 @@ if (want("side")) {
     const rows = [...document.querySelectorAll('#dirList .entry')];
     const inView = rows.filter((e) => { const b = e.getBoundingClientRect();
       return b.top >= ar.top - 1 && b.bottom <= ar.bottom + 1; }).length;
-    return { head: Math.round(hr.top - ar.top), st: Math.round(as.scrollTop),
+    const cm = document.getElementById('closeMenu'), pr = document.querySelector('#grpSessionsBody .pathrow');
+    const shown = cm && getComputedStyle(cm).display !== 'none';
+    const clearX = !shown || !pr ? true : pr.getBoundingClientRect().top >= cm.getBoundingClientRect().bottom;
+    return { head: Math.round(hr.top - ar.top), st: Math.round(as.scrollTop), clearX,
+             gapX: shown && pr ? Math.round(pr.getBoundingClientRect().top - cm.getBoundingClientRect().bottom) : null,
              max: Math.round(as.scrollHeight - as.clientHeight), rows: rows.length, inView,
              first: rows.length ? rows[0].textContent.trim() : null }; })()`;
   // the typed door: «Ir» into the project folder, and the head lands at the top edge
@@ -5354,12 +5358,82 @@ if (want("side")) {
       rowCls: pr.className, goML: getComputedStyle(gb).marginLeft, goT: getComputedStyle(gb).transform,
       secCls: pr.parentElement.className, sec: RR(pr.parentElement), secPad: getComputedStyle(pr.parentElement).padding,
       rows: [...document.querySelectorAll('#grpSessionsBody .pathrow')].length,
+      // o par vertical: o ✕ anda pela borda de TOPO do painel, e depois de navegar o topo
+      // é o cabeçalho «Diretórios», não a linha do caminho. Se as bandas de y não se tocam,
+      // a cessão de 46px está a ser paga por nada naquele estado — é isto que a resposta
+      // «ocupa tudo / não ocupa» depende, por isso passa a ser medida e impressa.
+      rowY: [Math.round(pr.getBoundingClientRect().top), Math.round(pr.getBoundingClientRect().bottom)],
+      xY: [Math.round(xr.top), Math.round(xr.bottom)],
+      yOverlap: Math.min(pr.getBoundingClientRect().bottom, xr.bottom) - Math.max(pr.getBoundingClientRect().top, xr.top),
       aside: RR(document.getElementById('sidebar')) };
     return { goR: Math.round(g.right), xl: Math.round(xr.left), w: Math.round(xr.width),
              pad: getComputedStyle(pr).paddingRight, disp: getComputedStyle(x).display }; })()`);
   const dbg = await ev(`window.__dbg`);
-  const noCollide = collide.disp !== 'none' && collide.goR <= collide.xl - 2;
-  const alignOk = !!rowPt && atTop.head > 20 && atGo.head <= 2 && Math.abs(afterTap.head) <= 2
+  // «o ✕ só passa numa zona muito específica do scroll, e noutros botões nem é
+  // considerado» — é o que esta sonda responde: para o ✕ (fixed, por isso não se move
+  // com o painel) e pergunta o que está por baixo dele em três posições do painel.
+  // elementsFromPoint, porque o primeiro da pilha é sempre o próprio ✕.
+  const underX = await ev(`(async () => { const as = document.getElementById('sidebar');
+    const x = document.getElementById('closeMenu'), xb = x.getBoundingClientRect();
+    const cx = xb.left + xb.width / 2, cy = xb.top + xb.height / 2;
+    const name = (e) => !e ? 'nada' : (e.id ? '#' + e.id : e.tagName.toLowerCase()
+      + (e.classList && e.classList.length ? '.' + [...e.classList].join('.') : ''));
+    const row = document.querySelector('#grpSessionsBody .pathrow');
+    const max = as.scrollHeight - as.clientHeight;
+    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const out = [];
+    for (const want of [0, Math.round(max * 0.45), max]) {
+      as.scrollTop = want; await frames();
+      const stack = document.elementsFromPoint(cx, cy).map(name);
+      const under = stack.find((n) => n !== '#closeMenu' && n !== '#scrim' && n !== 'aside'
+        && !n.startsWith('#sidebar'));
+      out.push({ st: as.scrollTop, under, topIsX: stack[0] === '#closeMenu',
+                 sobAlinha: !!row && document.elementsFromPoint(cx, cy).includes(row),
+                 stack: stack.slice(0, 4) });
+    }
+    const cb = x.getBoundingClientRect();
+    return { max, out, xcx: Math.round(cb.left + cb.width / 2), xcy: Math.round(cb.top + cb.height / 2) }; })()`);
+  const underRowStates = (underX.out || []).filter((o) => o.sobAlinha).length;
+  // A exigência do utilizador: «um press no X tem SEMPRE prioridade sobre o que está por
+  // baixo». Não é uma cessão de largura — a cessão de 46px foi RETIRADA, media-se a pagá-la a
+  // todo o scroll enquanto o ✕ só passa em cima da linha numa janela estreita, e ela nunca
+  // protegia os outros controlos por onde o ✕ passa (a cabeça do grupo a scrollTop 0, uma
+  // fileira de pastas no fundo do painel). É ordem de empilhamento: z-index 45 sobre o painel
+  // a 40. As duas metades, cada uma com dona:
+  //   1) em TODAS as posições do painel, o primeiro elemento no centro do ✕ é o ✕;
+  //   2) um TOQUE REAL nesse centro, com uma fileira por baixo, fecha a gaveta e NÃO abre a
+  //      pasta — a metade 1 sozinha não prova o toque, e é aí que o ✕ ganhava a uma fileira.
+  const stackOk = (underX.out || []).length === 3 && (underX.out || []).every((o) => o.topIsX);
+  const whereEntry = (underX.out || []).find((o) => /entry/.test(o.under || ''));
+  let pressOk = false, pressNote = 'sem posição com fileira por baixo do ✕';
+  if (whereEntry) {
+    await ev(`(() => { document.getElementById('sidebar').scrollTop = ${whereEntry.st}; return 1; })()`);
+    await sleep(300);
+    const beforeP = await ev(`({ path: document.getElementById('pathInput').value,
+      open: document.getElementById('sidebar').classList.contains('open') })`);
+    await cdp("Input.dispatchTouchEvent", { type: 'touchStart', touchPoints: [{ x: underX.xcx, y: underX.xcy, id: 91 }] });
+    await sleep(70);
+    await cdp("Input.dispatchTouchEvent", { type: 'touchEnd', touchPoints: [] });
+    await sleep(800);
+    const afterP = await ev(`({ path: document.getElementById('pathInput').value,
+      open: document.getElementById('sidebar').classList.contains('open') })`);
+    pressOk = beforeP.open && !afterP.open && afterP.path === beforeP.path;
+    pressNote = `toque no centro do ✕ (${underX.xcx},${underX.xcy}) com ${whereEntry.under} por baixo: gaveta fechou ${!afterP.open} · navegou ${afterP.path !== beforeP.path}`;
+    // o cenário restaura o que encontrou: a gaveta volta a abrir (sem deslizar, para não
+    // encher o passo seguinte com uma animação pendurada)
+    await ev(`openSidebar(false); 1`); await sleep(350);
+  }
+  // e a outra metade do pedido: «todo o conteúdo do sidebar pode ficar à largura total». A
+  // linha do caminho enche a caixa de conteúdo do seu section, nos dois níveis — é isto que
+  // impede alguém de «repor» a cessão de 46px por engano (o buraco voltaria, disfarçado).
+  const fillOk = collide.pad === '0px' && dbg.row[1] === dbg.sec[1] - 12;
+  // o estado de aterragem passou a ser um PAR: o cabeçalho ao/abaixo do topo do painel E a
+  // linha do caminho desimpedida do círculo do ✕. A segunda metade é a que a regra do ✕
+  // exige — por baixo do círculo o ✕ ganha sempre, e ali o toque deixaria de chegar aos
+  // botões da linha (foi exatamente o que aconteceu quando a cessão de 46px saiu do CSS:
+  // o toque na estrela passou a fechar a gaveta).
+  const alignOk = !!rowPt && atTop.head > 20 && atGo.head >= -2 && atGo.head <= 70 && atGo.clearX
+    && afterTap.head >= -2 && afterTap.head <= 70 && afterTap.clearX
     && afterTap.st > atTop.st && afterTap.inView >= 3 && /\.\./.test(afterTap.first || '');
   // the mirror: browse() of the SAME folder (a redraw, no user navigation) leaves the
   // scroll exactly where the reader left it
@@ -5373,7 +5447,13 @@ if (want("side")) {
   console.log(`  navegar para uma pasta: o título «Diretórios» no topo do painel — pelo «Ir» fica a ${atGo.head}px;`);
   console.log(`                         toque em ${JSON.stringify(rowPt && rowPt.name)}: antes ${atTop.head}px abaixo do topo (painel a ${atTop.st}), depois ${afterTap.head}px (painel a ${afterTap.st} de ${afterTap.max}, ${afterTap.inView}/${afterTap.rows} linhas à vista, primeira ${JSON.stringify(afterTap.first)})`);
   console.log(`  linha do caminho crua (row / input / botao / aside): ${JSON.stringify(dbg)}`);
-  console.log(`  o ✕ do drawer nao tapa o verbo da linha do caminho: botao acaba em ${collide.goR}, ✕ (display ${collide.disp}, ${collide.w}px) começa em ${collide.xl}; padding-right da linha ${collide.pad} (want botao ≤ ✕−2)`);
+  console.log(`  linha do caminho e ✕: botao acaba em ${collide.goR}, ✕ (display ${collide.disp}, ${collide.w}px) começa em ${collide.xl}; padding-right da linha ${collide.pad} (want 0px — a linha enche o section: fim ${dbg.row[1]} vs sec ${dbg.sec[1]}−12 = ${dbg.sec[1] - 12})`);
+  console.log(`  o que está por baixo do ✕ (fixed) conforme o scroll do painel:`);
+  for (const o of (underX.out || [])) {
+    console.log(`    painel a ${String(o.st).padStart(4)}px de ${underX.max}: sob o ✕ → ${o.under}  ·  linha do caminho por baixo? ${o.sobAlinha}  ·  pilha ${JSON.stringify(o.stack)}`);
+  }
+  console.log(`  (${underRowStates} das ${(underX.out || []).length} posições põem a linha do caminho debaixo do ✕ — e era só para isso que a cessão de 46px existia)`);
+  console.log(`  prioridade do ✕: pilha com o ✕ em primeiro nas 3 posições ${stackOk}; ${pressNote} (want fechou=true, navegou=false) → pressOk=${pressOk}; linha à largura total do section: ${fillOk}`);
   console.log(`  redesenhar A MESMA pasta: painel deixado em ${parked}px → ${redrawn.st}px (want igual e parked ≠ ${afterTap.st}; boot e /api/status chamam browse() sem navegação do utilizador)`);
   // the SAME rule in the other tier: the wide window's scroller is the same aside, but
   // its lists have their own 26vh caps there, so the panel geometry differs
@@ -5398,8 +5478,8 @@ if (want("side")) {
   rmSync(path.join(box, 'proj', 'pasta_3'), { recursive: true, force: true });
   for (let i = 0; i < 12; i++) rmSync(path.join(box, 'proj', 'pasta_' + i), { recursive: true, force: true });
   await ev(`closeSidebar(false); 1`); await sleep(250);
-  console.log("  flags      : " + Object.entries({ wideTier: s0.wide, defaultOpen, pressLanded, collapsed, remembered, langOk, backOk, awayNoHide, drawerOk, cssDoor, crossedBack, rollOutOk, rollInOk, onceOk, alignOk, redrawOk, noCollide, wideAlignOk }).map(([k, v]) => k + '=' + v).join(' '));
-  console.log(`  ${collapsed && remembered && langOk && backOk && awayNoHide && drawerOk && cssDoor && crossedBack && s0.wide && defaultOpen && pressLanded && rollOutOk && rollInOk && onceOk && alignOk && redrawOk && noCollide && wideAlignOk ? "OK — one sidebar button, two tiers: the wide window collapses the panel WITH A ROLL (the panel slides, the chat re-lays out once per direction and takes its FINAL width at the START of either roll, remembered, plate extents re-measured, the composer follows), the button always names the verb it will do, and the phone keeps its drawer, and a folder change lands the directory panel at the top while a redraw of the same folder leaves the scroll alone" : "PROBLEM — see the flags above"}`);
+  console.log("  flags      : " + Object.entries({ wideTier: s0.wide, defaultOpen, pressLanded, collapsed, remembered, langOk, backOk, awayNoHide, drawerOk, cssDoor, crossedBack, rollOutOk, rollInOk, onceOk, alignOk, redrawOk, stackOk, pressOk, fillOk, wideAlignOk }).map(([k, v]) => k + '=' + v).join(' '));
+  console.log(`  ${collapsed && remembered && langOk && backOk && awayNoHide && drawerOk && cssDoor && crossedBack && s0.wide && defaultOpen && pressLanded && rollOutOk && rollInOk && onceOk && alignOk && redrawOk && stackOk && pressOk && fillOk && wideAlignOk ? "OK — one sidebar button, two tiers: the wide window collapses the panel WITH A ROLL (the panel slides, the chat re-lays out once per direction and takes its FINAL width at the START of either roll, remembered, plate extents re-measured, the composer follows), the button always names the verb it will do, and the phone keeps its drawer, and a folder change lands the directory panel at the top while a redraw of the same folder leaves the scroll alone" : "PROBLEM — see the flags above"}`);
 }
 
 if (want("groups")) {
@@ -7358,11 +7438,16 @@ if (want("favs")) {
              pathInput: document.getElementById('pathInput').value,
              dirRows: document.querySelectorAll('#dirList .entry').length,
              align: Math.round(hr.top - ar.top), st: Math.round(as.scrollTop),
+             clearX: (() => { const cm = document.getElementById('closeMenu'), pr = document.querySelector('.pathrow');
+               if (!cm || !pr || getComputedStyle(cm).display === 'none') return true;
+               return pr.getBoundingClientRect().top >= cm.getBoundingClientRect().bottom; })(),
              max: Math.round(as.scrollHeight - as.clientHeight),
              rowH: Math.round(pr.height), inpH: Math.round(inp.height), btnW: Math.round(bb.width),
              btnInside: bb.left >= pr.left - 1 && bb.right <= pr.right + 1
                      && bb.top >= pr.top - 1 && bb.bottom <= pr.bottom + 1,
              padRight: getComputedStyle(prow).paddingRight,
+             rowR: Math.round(prow.getBoundingClientRect().right),
+             secR: Math.round(prow.parentElement.getBoundingClientRect().right),
              docX: Math.round(document.documentElement.scrollWidth - window.innerWidth),
              lastNotice: sys.length ? sys[sys.length - 1].textContent.trim().slice(-String(T('srv_nonexistent')).length) : null,
              wantGone: T('srv_nonexistent') };
@@ -7533,12 +7618,20 @@ if (want("favs")) {
   // s4, NOT s4b: the read right after the tap is the app's own doing; s4b was aligned by
   // the harness, so reading the verdict there measured my own act (found by MUT U-B:
   // with the row's click stripped of `true`, the guard stayed green on s4b)
-  const alignOk = Math.abs(s4.align) <= 3 || s4.st >= s4.max;
-  const preMisaligned = Math.abs(pre.align) > 40 || pre.st >= pre.max;  // the step's OWN precondition
+  // o par declarado pela aplicação: cabeçalho colado no topo (ou abaixo, para a linha sair
+  // de baixo do ✕) + a linha desimpedida do ✕. Sem a segunda metade o toque na estrela
+  // passava a ser um toque no ✕ — e as bandeiras todas desta cena caíam, como caíram.
+  const alignOk = (s4.align >= -2 && s4.align <= 70 && s4.clearX) || (s4.st >= s4.max && s4.clearX);
+  const preMisaligned = Math.abs(pre.align) > 70 || pre.st >= pre.max;  // the step's OWN precondition
   const unstarOk = s5.rows === 1 && s5.paths[0] === A && bAlive && s5.pathInput === A;
   const goneOk = sG.rows === 2 && s6.rows === 2 && s6.lastNotice === s6.wantGone && s7.rows === 1;
+  // sem cessão para o ✕, a linha do caminho enche a caixa de conteúdo do section nos dois
+  // níveis (o fim da linha = direita do section − 12px do seu padding), e nada na página
+  // cresce para o lado com isso
+  const fillRow = s1.padRight === '0px' && sNarrow.padRight === '0px'
+    && s1.rowR === s1.secR - 12 && sNarrow.rowR === sNarrow.secR - 12;
   const geomOk = s1.rowH === s1.inpH && s1.btnW >= 30 && s1.btnInside
-    && sNarrow.docX <= 0 && sNarrow.padRight === '46px' && s1.padRight === '46px';
+    && sNarrow.docX <= 0 && fillRow;
   const langOk = sPt.favsHead === sPt.wantFavs && sPt.nowHead === sPt.wantNow
     && sPt.xLbl.every((l) => l === sPt.wantX) && sPt.paths[0] === A && sPt.lblIsOurs;
   const oneLine = (g) => !!g && g.sameLine && Math.abs(g.starCY - g.nmCY) <= 3
@@ -7550,12 +7643,13 @@ if (want("favs")) {
   console.log(`  ao entrar na pasta:      ${JSON.stringify(s0)} (want rows=0, headHidden=true)`);
   console.log(`  estrelar a pasta actual: ${JSON.stringify(tStar)} → ${JSON.stringify({ pressed: s1.pressed, rows: s1.rows, paths: s1.paths, count: s1.count, cur: s1.cur, head: s1.headHidden })}`);
   console.log(`  config.json no sandbox : ${JSON.stringify(cfg1.favs)} (want só ${A})`);
-  console.log(`  320px de largura:      ${JSON.stringify({ docX: sNarrow.docX, pad: sNarrow.padRight })} (want docX<=0, pad 46px com a gaveta aberta)`);
+  console.log(`  320px de largura:      ${JSON.stringify({ docX: sNarrow.docX, pad: sNarrow.padRight, rowR: sNarrow.rowR, secR: sNarrow.secR })} (want docX<=0, pad 0px, fim da linha = secR−12)`);
+  console.log(`  390px de largura:      ${JSON.stringify({ pad: s1.padRight, rowR: s1.rowR, secR: s1.secR })} (want o mesmo par)`);
   console.log(`  recarregar a página:   pronta=${back} · ${JSON.stringify({ rows: s2.rows, paths: s2.paths, configNoDisco: cfg2.favs, ondeOarranqueParou: bootDir, esperou: bootWait })} (want a mesma lista; a estrela lida de novo: ${JSON.stringify({ pressed: s2b.pressed, cur: s2b.cur })})`);
   console.log(`  duas favoritas:        ${JSON.stringify(s3.paths)}\n    ordem da pagina=${JSON.stringify(s3.paths.join('|'))} ordem do servidor=${JSON.stringify([A, B].sort((x, y) => String(x).toLowerCase() < String(y).toLowerCase() ? -1 : 1).join('|'))} (want a lista vem do servidor, nao da pagina)`);
   console.log(`    recarregar esperou ${bootWait} x 300ms pelo browse de arranque; taps: estrela1=${JSON.stringify(tStar)} estrela2=${JSON.stringify(tStar2)} xB=${JSON.stringify(tXB)} linhaA=${JSON.stringify(tRowA)} linhaGone=${JSON.stringify(tRowG)} xGone=${JSON.stringify(tXGone)} xA=${JSON.stringify(tXA)}`);
   console.log(`  tocar numa favorita:   ${JSON.stringify({ pathInput: s4.pathInput, dirRows: s4.dirRows, cur: s4.cur })} (want navegar e a linha marcada)`);
-  console.log(`  o painel alinhado:     antes ${JSON.stringify(pre)} → depois do toque (o que a página fez sozinha) ${JSON.stringify({ align: s4.align, st: s4.st, max: s4.max })}; alinhado à mão: ${JSON.stringify({ align: s4b.align, st: s4b.st, max: s4b.max })} (want antes longe do topo, depois colado)`);
+  console.log(`  o painel alinhado:     antes ${JSON.stringify(pre)} → depois do toque (o que a página fez sozinha) ${JSON.stringify({ align: s4.align, st: s4.st, max: s4.max })}; alinhado à mão: ${JSON.stringify({ align: s4b.align, st: s4b.st, max: s4b.max })} (want antes longe do topo, depois colado — e a linha fora do ✕: ${s4.clearX}/${s4b.clearX})`);
   console.log(`  ✕ duma favorita:       ${JSON.stringify({ rows: s5.rows, paths: s5.paths, pathInput: s5.pathInput })} · a pasta continua em disco: ${bAlive} (want a estrela fora, a pasta intacta, sem navegar)`);
   console.log(`  favorita que sumiu:    ${JSON.stringify({ depoisDeEstrelar: sG.rows, linha: s6.lastNotice, queria: s6.wantGone, linhaAinda: s6.rows })}`);
   console.log(`  geometria:             linha ${s1.rowH}px vs campo ${s1.inpH}px · botão ${s1.btnW}px dentro ${s1.btnInside} · padding ${s1.padRight}`);
@@ -7566,8 +7660,8 @@ if (want("favs")) {
   console.log(`  depois do ✕ do sumiu:  ${JSON.stringify({ rows: s7.rows, paths: s7.paths })}`);
   console.log(`  última fora:           ${JSON.stringify({ rows: s8.rows, head: s8.headHidden, lista: s8.listHidden, count: s8.count })} · config no fim=${JSON.stringify(cfgEnd.favs)}`);
   console.log(`  O.K. de todas as bandeiras? ${[starOk, persistOk, restarOk, sortOk, navOk, alignOk, sameLineOk, unstarOk, goneOk, geomOk, langOk, emptyOk].every(Boolean) ? 'sim' : 'NAO'} — flags: ${Object.entries({ starOk, persistOk, restarOk, sortOk, navOk, alignOk, sameLineOk, unstarOk, goneOk, geomOk, langOk, emptyOk }).map(([k, v]) => k + '=' + v).join(' ')}`);
-  console.log(`  flags estrelar/persistir/estrelaOrdem/navegar/alinhar(ponto de partida ${preMisaligned ? 'certo' : 'HARNESS'})/mesmaLinha/desestrelar/sumiu/geometria/idioma/vazio: ${[starOk, persistOk, restarOk, sortOk, navOk, alignOk, sameLineOk, unstarOk, goneOk, geomOk, langOk, emptyOk].join('/')}`);
-  console.log(`  ${starOk && persistOk && restarOk && sortOk && navOk && alignOk && sameLineOk && unstarOk && goneOk && geomOk && langOk && emptyOk ? "OK — a lista é do servidor (config.json, e sobrevive a um recarregar real), a estrela é da pasta onde se está e é re-derivada depois de recarregar, cada favorita é UMA linha (marcador + caminho cortado + ✕, centrados) nos três níveis, uma favorita navega e alinha o painel, o ✕ tira a estrela e nunca a pasta, uma pasta que sumiu diz-se na língua da página, e sem favoritos não há legenda nenhuma" : "PROBLEM — alguma das bandeiras acima (ver a lista)"} `);
+  console.log(`  flags estrelar/persistir/estrelaOrdem/navegar/alinhar(ponto de partida ${preMisaligned ? 'certo' : 'HARNESS'})/mesmaLinha/larguraTotal/desestrelar/sumiu/geometria/idioma/vazio: ${[starOk, persistOk, restarOk, sortOk, navOk, alignOk, sameLineOk, fillRow, unstarOk, goneOk, geomOk, langOk, emptyOk].join('/')}`);
+  console.log(`  ${starOk && persistOk && restarOk && sortOk && navOk && alignOk && sameLineOk && fillRow && unstarOk && goneOk && geomOk && langOk && emptyOk ? "OK — a lista é do servidor (config.json, e sobrevive a um recarregar real), a estrela é da pasta onde se está e é re-derivada depois de recarregar, cada favorita é UMA linha (marcador + caminho cortado + ✕, centrados) nos três níveis, a linha do caminho enche a largura toda do painel sem cessão alguma para o ✕ da gaveta, uma favorita navega e alinha o painel, o ✕ tira a estrela e nunca a pasta, uma pasta que sumiu diz-se na língua da página, e sem favoritos não há legenda nenhuma" : "PROBLEM — alguma das bandeiras acima (ver a lista)"} `);
 }
 
 if (want("push")) {
