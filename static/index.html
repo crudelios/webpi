@@ -207,32 +207,39 @@
         </section>
         <section>
           <h2 id="dirsHead" data-i18n="dirs">Diretórios</h2>
-          <div class="pathrow">
-            <!-- a text field with no name of its own is an unlabelled control: the caption
-                 above names the GROUP, not the box, so the box carries its own name -->
-            <input id="pathInput" type="text" spellcheck="false" data-i18n-tt="path_hint" aria-label="Directory path">
-            <button id="goBtn" data-i18n="go">Ir</button>
-            <!-- ONE star for the whole section: the folder you are IN is the only thing
-                 you can star from here, and the server already handed us a canonical path
-                 for it (`_browse` realpaths), so what we store can never drift behind a
-                 symlink. Icon-only like #sendBtn/#navBtn: the WORD is state-dependent
-                 («Estrelar» vs «Tirar dos favoritos»), so app.js owns it via ariaLbl and
-                 this button must NOT carry data-i18n. The glyph is drawn (viewBox 20u at
-                 20 CSS px: scale exactly 1, every coordinate a multiple of 0.5, the ink
-                 centroid landed on the box centre) — the filled state is the same path
-                 with fill, see #favBtn[aria-pressed=true] in app.css. -->
-            <button id="favBtn" aria-pressed="false" title="Star this folder" aria-label="Star this folder"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5 11.5 7.5 17 7.5 13 11 14.5 16 10 13 5.5 16 7 11 3 7.5 8.5 7.5 Z"/></svg></button>
-          </div>
           <!-- Two captions, one list each: the reader's own folders, then the folder we
                are in. The count is a SEPARATE node (data-i18n writes textContent, so a
                count baked into the caption would be wiped by the next language swap).
                Both hide when there are no favourites: chrome for a thing that never
-               happened. The ✕ of the drawer lives over whatever the top edge holds, so
-               .pathrow yields 46px while the drawer is open (app.css) — these captions
-               sit below it and are not affected. -->
+               happened. -->
           <h3 class="subhead" id="favsHead"><span data-i18n="favs">Favourites</span><span id="favCount"></span></h3>
           <div id="favList"></div>
           <h3 class="subhead" id="dirNowHead" data-i18n="dir_now">Current folder</h3>
+          <!-- THE FOLDER WE ARE IN, as the first line of its own list (asked 2026-11-27: the
+               path box + «Ir» + star under «Diretórios» was a FORM stuck at the top of a
+               LISTING, and the current folder belonged to the list below it). The line is a
+               button (hand cursor, no text caret): pressing it swaps the line into its edit
+               form — the input and «Ir», the star stepping OUT while you edit, because the row
+               does not grow — and that is the only door to typing a path. Esc, a tap outside,
+               or navigating puts the line back. The caption above it never hides, so the panel
+               landing rules (`revealDirPanel`) still anchor on it.
+               The input keeps `data-i18n-tt` (a control with no name is an unlabelled control,
+               hidden or not); the label's own tooltip is baked by app.js, because it carries
+               the path too. -->
+          <div class="currow" id="curRow">
+            <button id="pathBtn" class="curpath" type="button" tabindex="0"><span id="pathTxt"></span></button>
+            <input id="pathInput" type="text" spellcheck="false" data-i18n-tt="path_hint"
+                   aria-label="Directory path" hidden>
+            <button id="goBtn" data-i18n="go" hidden>Ir</button>
+            <!-- ONE star for the line: the folder you are IN. Icon-only like #sendBtn/#navBtn:
+                 the WORD is state-dependent («Estrelar» vs «Tirar dos favoritos»), so app.js
+                 owns it via ariaLbl and this button must NOT carry data-i18n. Drawn (viewBox
+                 20u at 20 CSS px: scale exactly 1, every coordinate a multiple of 0.5, the ink
+                 centroid landed on the box centre); the filled state is the same path with
+                 fill — and it is that SAME svg that the favourite rows and the folder-row stars
+                 clone, so one owner of the geometry, never three drifting copies. -->
+            <button id="favBtn" aria-pressed="false" title="Star this folder" aria-label="Star this folder"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5 11.5 7.5 17 7.5 13 11 14.5 16 10 13 5.5 16 7 11 3 7.5 8.5 7.5 Z"/></svg></button>
+          </div>
           <div id="dirList"></div>
           <div class="actions" style="margin-top:8px">
             <button id="newDirBtn" data-i18n="new_folder">📁＋ Nova pasta</button>

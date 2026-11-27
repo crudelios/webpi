@@ -109,6 +109,7 @@ const I18N = {
     grp_show_tt: 'Mostrar {what}', grp_hide_tt: 'Esconder {what}',
     go: 'Ir', new_session: '➕ Sessão nova aqui', new_folder: '📁＋ Nova pasta',
     favs: 'Favoritas', dir_now: 'Diretório atual',
+    path_tap: 'Toque para alterar',
     fav_add: 'Estrelar esta pasta', fav_remove: 'Tirar dos favoritos',
     fav_full: 'a lista de favoritas fica-se por {max} pastas; esta não foi adicionada',
     fav_failed: 'não foi possível guardar as favoritas: {err}',
@@ -234,6 +235,7 @@ const I18N = {
     grp_show_tt: 'Show {what}', grp_hide_tt: 'Hide {what}',
     go: 'Go', new_session: '➕ New session here', new_folder: '📁＋ New folder',
     favs: 'Favourites', dir_now: 'Current folder',
+    path_tap: 'Tap to change',
     fav_add: 'Star this folder', fav_remove: 'Remove from favourites',
     fav_full: 'the favourites list stops at {max} folders; this one was not added',
     fav_failed: 'could not save the favourites: {err}',
@@ -881,7 +883,7 @@ async function browse(path, fromUser) {
   // whole point.
   const anchor = fromUser ? dirNowPixel() : null;
   currentDir = d.path;
-  $('pathInput').value = d.path;
+  paintPath();
   saveState({ dir: d.path });
   const list = $('dirList');
   list.innerHTML = '';
@@ -892,8 +894,9 @@ async function browse(path, fromUser) {
   // the new folder is painted do we know how tall the new list is.
   await loadSessions(d.path);
   if (fromUser) revealDirPanel(anchor);
-  // the star and the favourite rows both answer to «where are we now»
-  updateFavBtn(); markFavActive();
+  // The star of the line and the stars of the folder rows both answer to «where are we now»
+  // and to «which of these are yours»
+  updateFavBtn(); markFavActive(); paintRowStars();
 }
 // The server's own refusals are English strings in a Portuguese interface, and a
 // favourite that outlived its folder is exactly the case that meets one (the row
@@ -946,10 +949,11 @@ function revealDirPanel(anchor) {
     // (the user's rule of 2026-11-27: priority is stacking order, not a reservation of
     // width), so the landing state must not park a CONTROL under the circle. What sits under
     // it after this alignment is no longer the path row — that row is above the caption now,
-    // off the window — it is the FIRST FOLDER ROW, the very thing the reader is about to
-    // tap. The caption is a heading (chrome, never a press target), so it may ride under the
-    // circle. Only ever moves DOWN (less scroll), never below 0.
-    const x = $('closeMenu'), first = list.querySelector('.entry');
+    // off the window — the CURRENT-FOLDER LINE is: it carries two controls (the path button and
+    // the star) and it is the line the reader pressed to get here, so the first folder row
+    // under it comes along. The caption is a heading (chrome, never a press target), so it may
+    // ride under the circle. Only ever moves DOWN (less scroll), never below 0.
+    const x = $('closeMenu'), first = $('curRow') || list.querySelector('.entry');
     if (x && first && getComputedStyle(x).display !== 'none') {
       const need = x.getBoundingClientRect().bottom + 6 - first.getBoundingClientRect().top;
       if (need > 0) sc.scrollTop = Math.max(0, sc.scrollTop - need);
@@ -966,10 +970,94 @@ function revealDirPanel(anchor) {
 }
 function dirEntry(name, path) {
   const el = document.createElement('div');
-  el.className = 'entry';
-  el.textContent = '📁 ' + name;
+  el.className = 'entry dirrow';
+  el.dataset.path = path;
+  // the name in a span of its own (ONE line, ellipsis — `.entry .nm`, the session-row rule:
+  // a wrapped name makes the list a different height per row) so the star can never be read as
+  // part of the name by textContent, and the whole path lives in the tooltip
+  const nm = document.createElement('span');
+  nm.className = 'nm';
+  nm.textContent = '\ud83d\udcc1 ' + name;
+  nm.title = path;
+  el.appendChild(nm);
   el.onclick = () => browse(path, true);   // browsing does not close the drawer; only opening/creating a session does
   return el;
+}
+// The star of a folder row: the same star as the line above the list, CLONED from it (one
+// owner of that geometry — the favourite rows already clone it the same way), never a retyped
+// copy that can drift. It answers to `aria-pressed`, and the FILL hangs off that attribute, so
+// the painted state and the state an AT announces are the same node.
+function rowStar(path) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'rowstar';
+  const src = $('favBtn') && $('favBtn').querySelector('svg');
+  if (src) b.appendChild(src.cloneNode(true));
+  pressAction(b, () => setFav(path, !isFav(path)));   // pressAction: the tap must never also
+  return b;                                          // open the folder it sits in
+}
+// Paint the stars from the server's list (LAST_FAVS is the only truth). Called on every
+// browse, every favourite change and every language swap — the NAME of the verb is chrome, so
+// a swap re-derives it (an aria-label baked at build time keeps speaking the old language).
+function paintRowStars() {
+  const list = $('dirList');
+  if (!list) return;
+  for (const el of list.children) {
+    const p = el.dataset.path;
+    if (!p) continue;
+    let b = el.querySelector('.rowstar');
+    if (!b) { b = rowStar(p); el.appendChild(b); }
+    const on = isFav(p);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    ariaLbl(b, on ? 'fav_remove' : 'fav_add');
+    b.title = T(on ? 'fav_remove' : 'fav_add');
+  }
+}
+// ── The current-folder line: a label that turns into the path editor on press ──
+// (asked 2026-11-27: the «[path][Ir][★]» box under «Diretórios» was a FORM at the top of a
+// LISTING; the path now lives as the first line of the folder list, and pressing it reveals
+// the form for as long as it takes to type). The doors back out: Enter navigates, Esc, a press
+// outside the row, or any navigation puts the label back.
+let PATH_EDIT = false;
+let PATH_BLUR = null;              // the outside-press listener, installed only while editing
+function paintPath() {
+  const btn = $('pathBtn'), txt = $('pathTxt');
+  if (!btn || !txt) return;
+  txt.textContent = currentDir || '';
+  // the tooltip the reader asked for: the path, a gap, the verb. The aria-label is the same
+  // two facts in one line (an AT cannot hear a blank line) — and the verb is chrome, so a
+  // language swap re-bakes it here.
+  const hint = T('path_tap');
+  btn.title = (currentDir || '') + '\n\n(' + hint + ')';
+  btn.setAttribute('aria-label', (currentDir || '') + ' \u2014 ' + hint);
+}
+function setPathEdit(on) {
+  const row = $('curRow'), btn = $('pathBtn'), inp = $('pathInput'), go = $('goBtn');
+  if (!row || !btn || !inp || !go) return;
+  if (on) {
+    if (PATH_EDIT) return;
+    PATH_EDIT = true;
+    inp.value = currentDir || '';
+    btn.hidden = true; inp.hidden = false; go.hidden = false;
+    row.classList.add('editing');
+    inp.focus(); inp.select();          // the whole path is the thing you are replacing
+    // a press anywhere outside the row puts the label back (capture, and pressAction stops
+    // propagation on the elements it owns — a capture listener still sees it, so a press on
+    // the row's own «Ir» cannot close the editor before its click arrives)
+    PATH_BLUR = (e) => { if (!row.contains(e.target)) setPathEdit(false); };
+    document.addEventListener('pointerdown', PATH_BLUR, true);
+  } else if (PATH_EDIT) {
+    PATH_EDIT = false;
+    if (PATH_BLUR) document.removeEventListener('pointerdown', PATH_BLUR, true);
+    PATH_BLUR = null;
+    btn.hidden = false; inp.hidden = true; go.hidden = true;
+    row.classList.remove('editing');
+  }
+}
+function applyPathEdit() {                 // the «Ir» / Enter door
+  const inp = $('pathInput');
+  const p = inp ? inp.value : currentDir;
+  setPathEdit(false);
+  browse(p, true);                        // a navigation: one of the three reveal doors
 }
 
 // ══════════ Favourites: the folders the reader starred (server-side) ══════
@@ -997,6 +1085,7 @@ function adoptFavs(list) {
     renderFavs();
   }
   updateFavBtn();
+  paintRowStars();
 }
 function pollFavs() {
   if (FAV_GET) return FAV_GET;
@@ -1075,6 +1164,7 @@ function markFavActive() {
 $('favBtn').onclick = () => setFav(currentDir, !isFav(currentDir));
 renderFavs();                    // an empty list hides its own caption from the first paint
 updateFavBtn();                  // and the star's NAME follows the stored language at boot
+paintPath();                     // the current-folder line: its text, its tooltip, its name
 
 let LAST_SESSIONS = { cwd: '', sessions: [] };   // cached: a language switch redraws without a fetch
 async function loadSessions(cwd) {
@@ -4791,8 +4881,17 @@ function autoGrow() {
 }
 
 // ---------------------------------------------------------------- UI
-$('goBtn').onclick = () => browse($('pathInput').value, true);
-$('pathInput').addEventListener('keydown', e => { if (e.key === 'Enter') browse($('pathInput').value, true); });
+$('goBtn').onclick = applyPathEdit;
+$('pathInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') applyPathEdit();
+  // Esc backs out of the editor only: the global Esc doors (the kebab menus, the nav popup,
+  // the lightbox) are bubble-phase listeners on document, so stopping here is enough to keep
+  // «Esc closed my typing» from also closing something the reader never opened.
+  else if (e.key === 'Escape') { e.stopPropagation(); setPathEdit(false); }
+});
+// the line itself: press it and it becomes the editor (pressAction, so one press is one
+// action — the compat mouse tail of a touch tap must not open the editor twice)
+pressAction($('pathBtn'), () => setPathEdit(true));
 $('newSessBtn').onclick = () => currentDir && launch(currentDir, null);
 $('newDirBtn').onclick = async () => {
   if (!currentDir) return;
@@ -5742,6 +5841,10 @@ const LANGS = [['en', '🇬🇧 English'], ['pt', '🇵🇹 Português']];
     updateStatus(...LAST_ST);   // rewrites status/dynamic labels in the new language
     renderSessions();           // session rows bake their tooltips: redraw them from the cache
     renderFavs(); updateFavBtn();   // favourite rows bake the ✕'s name and the star's too
+    // …and so does the current-folder line (its tooltip and accessible name carry the verb
+    // «(Toque para alterar)») and every folder row's star carries the verb «Estrelar» /
+    // «Tirar dos favoritos». The PATH itself is never re-worded: it is not chrome we draw.
+    paintPath(); paintRowStars();
     labelFrontier();            // the top marker bakes its label too
     updateAttachUI();           // the chip tooltips and the 📎 title bake theirs
     updateSendBtn();            // so does the icon button's tooltip (words live only there now)

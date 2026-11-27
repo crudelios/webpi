@@ -5022,3 +5022,100 @@ falhar na pré-condição em vez do resultado.
 de sessões), `favs` mantém-se 26 s, `all` 294→**298 s**, 28/28 verde. Nota de método: as
 duas corridas de `all` (a verde e esta) foram a sério, uma de cada vez; e o `side` verde
 antes da mutação e vermelho com ela é o par que a AGENTS pede, não duas corridas soltas.
+
+---
+
+## 2026-11-27 · «o diretório atual é uma linha da sua lista, e cada pasta tem estrela»
+
+O pedido, em três frases do utilizador:
+
+> «que fique destacado a linha do caminho / diretório atual (que ao clicar permite editar)
+> e com o cursor de mudar para maozinha, em vez do cursor para escrever, com tooltip
+> «Carregar para alterar directório»»
+> «[botão favoritar/remover]» (no esboço, um ★ ao lado de cada pasta)
+> «Em todas, como dizes» · «Fica sim» (o título «Diretórios» fica) · «estrela sai durante edição»
+
+O desenho antigo era `[/caminho] [Ir] [★]` colado por baixo de «Diretórios», e a lista de
+pastas por baixo das favoritas. O que passou: «Diretórios» (título da secção) → Favoritas →
+**«Diretório atual»** (legenda) → **a linha do caminho** → a lista de pastas. A legenda e a
+sua lista ficaram juntas de propósito: separá-las tornaria a âncora do pouso (`dirNowHead`)
+numa coisa e a lista que ela anuncia noutra, e as regras 1/2a/2b medem «o que cabe por baixo
+da legenda».
+
+### Anatomia que ficou escrita no CSS, não na conversa
+
+- `#curRow` = `#pathBtn` (o caminho, um `<button>`) + `#pathInput` + `#goBtn` + `#favBtn`.
+  Em repouso só se vê o botão e a estrela; o campo e «Ir» têm `hidden`, e é `setPathEdit()`
+  que os troca. A linha é `cursor: pointer`, `title` = caminho + salto duplo + `(Toque para
+  alterar)`, `aria-label` = caminho + `—` + o verbo (uma linha só, porque um AT não ouve
+  um salto de linha).
+- Estrela em **todas** as fileiras de pasta (`.rowstar`), com `aria-pressed` a mandar no
+  preenchimento e o svg **clonado** do `#favBtn` — a mesma razão das favoritas: uma dona da
+  geometria, nunca três cópias a derivar.
+- A banda de 32 px à direita paga-se em **todas** as fileiras e nunca aparece/desaparece:
+  um `padding-right` que só as estreladas usassem re-quebraria os nomes da lista que o olho
+  está a percorrer (é a mesma razão pela qual nenhuma linha muda a largura do texto). O
+  desenho escolhido pelo utilizador foi o ★ ténue (opacidade 0,4) como o ✕ das favoritas.
+- As fileiras de pasta ganharam `.nm` (uma linha com elipse, o caminho completo no `title`):
+  com uma banda à direita, um nome partido em duas linhas passa por baixo dela.
+
+### Medições (todas com `getBoundingClientRect()`, nenhuma com comentário do CSS)
+
+- **As três espécies de linha pintam à mesma altura:** linha do diretório atual **35px**,
+  fileira de pasta **33px**, fileira de favorita **34px**. Era isso que «sem aumentar muito
+  ao tamanho da linha» queria dizer, e passou a ser bandeira (`rowStarsOk`), não impressão.
+- **A linha crescia ao abrir o editor: 35px → 39px.** O culpado não foi o campo (30px depois
+  de lhe pôr `line-height: 1.12; padding: 5px 8px`) — foi o **botão «Ir»** (39px), alto por
+  `button { font-size: 16px }` do nível telemóvel com o `normal` do UA. A primeira correção
+  (só o campo) deixou a bandeira vermelha com `kids: "pathInput:30 goBtn:39"` impresso, e foi
+  esse impresso que disse onde mexer. O `line-height`/`padding` do `Ir` fecharam o par em 35px.
+  A estrela sair durante a edição (pedido C) é a outra metade do mesmo `editOk`.
+- **A banda da estrela, medida pela caixa errada:** o botão tem 6px de padding transparente,
+  por isso `star.left − nome.right` dava **−3px** (sobreposição falsa) enquanto a **tinta**
+  (o svg) começa 3px depois do fim do nome. A bandeira mede a tinta e imprime os dois números.
+- **O segundo toque estrelou a pasta errada** (`config.json` apanhou `sub_6` que ninguém
+  pediu): a primeira estrela acrescenta uma linha à lista de favoritas, que vive **acima** da
+  lista de pastas e por isso empurra todas as fileiras 34px para baixo. Apontar para o mesmo
+  ponto duas vezes não é apontar para a mesma estrela — o ponto é **relido antes de cada
+  toque** (e a linha centrada na janela: `y=699` numa janela de 700px não é um toque).
+- **Sonda minha, não da aplicação:** no centro da estrela o elemento por cima é o **svg** do
+  botão, e `classList.contains('rowstar')` diz `false`. A pergunta certa é
+  `closest('.rowstar')`.
+
+### As mutações que provam que as bandeiras novas mordem
+
+| mutação (aplicada e repostas por texto exato, com `git diff --stat` a prová-lo) | bandeira que ficou vermelha e o que se viu |
+|---|---|
+| **N-N** — `paintRowStars()` com `return` logo no topo | `rowStarsOk=false` com «21 fileiras, **0** com estrela»; `starTapOk=false` com `ponto: null` |
+| **N-O** — `pressAction(b, …)` trocado por `b.onclick = …` (o toque escapa para a linha) | `starTapOk=false` com **`navegou: true`** — e arrastou `unstarOk`/`goneOk`, porque navegar mudou o *fixture* dos passos seguintes |
+| **N-P** — `.currow.editing #favBtn { display: none }` removida | `editOk=false` com `fav: true` no estado de edição |
+| **N-R** — a regra do `#goBtn` removida | `editOk=false` com `kids: … goBtn:39` e `h: 39` contra 35 |
+| **N-S** — o `Enter` do campo desligado (`if (false) applyPathEdit()`) | `editOk=false` com o estado `{"shown": false, "inp": true}` depois do Enter — o editor ficou aberto e nada navegou |
+| **N-T** — `paintPath()` retirada do `browse()` (a linha ficou parada no caminho do arranque) | `editOk=false`, e o impresso disse onde: o tooltip dizia `…/Kj/proj` enquanto o editor escreveu `…/Kj/proj/pin_to` (`e1.typed` vem de `currentDir`, o tooltip estava velho). Nota honesta: o termo `went === target` passou **por coincidência** naquele estado — o alvo escolhido era justamente a pasta-mãe, que é o valor velho. Foi por isso que o passo escolha agora um alvo e o imprima; a bandeira não deve nada a um número que se acertou por sorte |
+
+Nada disto estava guardado antes: as quatro mutações teriam passado **verdes** no `side` e no
+`favs` de ontem. `editOk` (24 bandeiras do `side`) e `rowStarsOk`/`starTapOk` (13 do `favs`)
+são as donas novas.
+
+### Duas coisas que é bom não voltar a descobrir
+
+- **O protegido do ✕ mudou outra vez.** Ontem: a primeira fileira de pastas. Hoje: a **linha do
+  diretório atual** (`#curRow`, que leva dois controlos — o botão do caminho e a estrela). As
+  **fileiras de favoritas**, que vivem acima da legenda, podem ficar por baixo do círculo:
+  limpá-las empurraria a legenda para baixo da borda e rebentaria as regras 1/2a, e aí o ✕ já
+  ganha por ordem de empilhamento (`pressOk` toca-lhe de verdade). A fotografia
+  `/tmp/webpi-ui-favs-drawer.png` mostra exatamente esse estado, e é o estado certo.
+- **`#pathTxt` é a única leitura de «onde estamos».** `browse()` deixou de escrever em
+  `pathInput.value`; os passos que as cenários usam navegam pela porta programática
+  (`pathInput.value = …; goBtn.click()` — dispara num controlo escondido), por isso as
+  bandeiras que liam `pathInput.value` para saber a pasta atual teriam medido um campo que
+  ninguém escreveu. Mudaram para `pathTxt`. O `editOk` é o único passo do harness que abre o
+  editor com um toque real; se esse porta for retirada, só ele dá vermelho.
+
+**Custos re-medidos:** `side` 30→**33 s** (o passo do editor: abrir com um toque real, Esc,
+Enter que navega, um toque fora, e um *shot* do estado aberto — e a mutação N-S mostrou que o
+Enter precisava mesmo do passo),
+`favs` 26→**28 s** (dois toques reais na estrela + o reler do ponto), `all` 298→**303→305 s**,
+28/28 verde em três corridas. O `PAGE-ERR ReferenceError: streaming is not defined` que
+aparece no `favs` é do *probe* de prontidão a avaliar `streaming` enquanto o `app.js` ainda
+carrega depois de um `location.reload()` (existe no HEAD, e o cenário espera e continua).

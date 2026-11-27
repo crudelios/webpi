@@ -198,11 +198,39 @@
   /* the group's own header hairline closes the last section: two hairlines stacked (the
      section's and the header's) read as one thick line, not as a closed group */
   .group > .gbody > section:last-child { border-bottom: 0; }
-  .pathrow { display: flex; gap: 6px; }
+  /* THE FOLDER WE ARE IN — the first line of its own list, not a form at the top of the
+     section. It is a BUTTON, so the mouse cursor is a hand over it (a text caret over a
+     path reads as «type here» when the door is «press me»), it keeps the row's ONE line and
+     ellipsis (`.entry .nm`'s rule: a wrapped name re-wraps the list the eye is scanning and
+     makes the list a different height per row), and its border is transparent until the focus
+     hint arrives — the SAME recipe as the favourite row's ✕, so a focus hint is a colour, never
+     a width change that would shift the path. */
+  .currow { display: flex; align-items: center; gap: 6px; }
+  .currow .curpath { flex: 1; min-width: 0; display: block; text-align: left; color: var(--text);
+    font-size: 13px; background: none; border: 1px solid transparent; border-radius: 8px;
+    padding: 7px 8px; cursor: pointer; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+  .currow .curpath:hover { background: var(--panel2); }
+  .currow .curpath:focus-visible { outline: none; border-color: var(--thumb-hi); }
+  /* while the line IS the editor, the star steps out: the row must not grow (the editor is
+     the same height as the label), and starring the folder you are still typing is not a
+     thing that can mean anything yet. */
+  .currow.editing #favBtn { display: none; }
   /* flex:1 alone is not enough: a text input's automatic min-size is content-based, so a
-     long path refuses to shrink and the row's items spill PAST its own padding edge (the
-     spill is what made a padding-right on the row fail to move the «Ir» button) */
-  .pathrow input { flex: 1; min-width: 0; }
+     long path refuses to shrink and the row's items spill PAST its own padding edge.
+     The leading and the padding are here for the OTHER half: at the phone tier
+     `input { font-size: 16px }` (the iOS no-zoom rule) with the UA's own `normal` leading
+     paints a field 4 px TALLER than the label it replaces, so the line grows the moment you
+     press it — measured 35px → 39px, exactly the «sem aumentar muito ao tamanho da linha»
+     that was asked for. The font-size stays 16px (that is what stops iOS zooming on focus);
+     only its leading and its padding come down. `side`'s editOk fails past ±2px. */
+  .currow input { flex: 1; min-width: 0; line-height: 1.12; padding: 5px 8px; }
+  /* …and the SAME lever for the row's other editor control: at the phone tier «Ir» is a 16 px
+     button and its own 7 px padding made it the tallest child of the row (measured: field 30px,
+     «Ir» 39px) — so the line still grew by 4 px when it opened. The font stays 16px (a button
+     never triggers iOS zoom, but a bigger verb is the right thing to press); only the leading
+     and the padding come down, and `side`'s editOk keeps the pair. */
+  .currow #goBtn { line-height: 1.25; padding: 6px 10px; }
   input, textarea, button, select {
     background: var(--panel2); color: var(--text); border: 1px solid var(--border);
     border-radius: 8px; font: inherit;
@@ -288,7 +316,7 @@
      input sets the height, so the button never grows the bar (the lesson of the
      kebab's 26px box). OUTLINE and FILL are the same path, so the two states cannot
      drift apart; the fill is what says «this folder is one of yours». */
-  .pathrow #favBtn { flex: none; width: 36px; padding: 0; display: inline-flex;
+  .currow #favBtn { flex: none; width: 36px; padding: 0; display: inline-flex;
     align-items: center; justify-content: center; }
   #favBtn[aria-pressed="true"] svg { fill: currentColor; color: var(--amber); }
   /* ONE flex row, `align-items: center`: the mark is centred on the row's axis, not parked
@@ -297,7 +325,7 @@
      `display: block` on `.nm` is inherited from the session rows and silently broke the
      favourite row into two lines, 56px tall instead of 34). The path keeps the ellipsis
      from `.entry .nm`, and `min-width: 0` is what lets it shrink at all — the same lesson as
-     `.pathrow input`. The row reserves 30px at its right end for the ✕ (absolute). */
+     `.currow input`. The row reserves 30px at its right end for the ✕ (absolute). */
   .entry.fav { display: flex; align-items: center; gap: 6px; padding-right: 30px;
     word-break: normal; }
   .entry.fav .favstar { flex: none; display: inline-flex; color: var(--amber); }
@@ -311,9 +339,27 @@
   /* the focus hint written out for the glyph buttons too: #favBtn keeps the generic
      button border, and .favx has its own (transparent) one — either way the hint is
      the border the control already has, one step lighter, same thickness */
-  #favBtn:focus-visible, .entry.fav .favx:focus-visible {
+  #favBtn:focus-visible, .entry.fav .favx:focus-visible, .entry .rowstar:focus-visible,
+  .currow .curpath:focus-visible {
     outline: none; border-color: var(--thumb-hi); }
-  .pathrow #favBtn { transition: border-color .12s ease; }
+  .currow #favBtn { transition: border-color .12s ease; }
+  /* Every folder row carries a star at its right end (asked 2026-11-27: star a folder without
+     walking into it — «[botão favoritar/remover]» next to each one, vazia para por, cheia para
+     tirar). The 32px band is paid ON EVERY ROW and never appears/disappears: a padding that
+     only starred rows wore would re-wrap the names of the list the reader is scanning (the same
+     reason no row ever changes its text width), and the glyph changes only its FILL. One
+     geometry for the glyph: the svg is CLONED from #favBtn (as `.favstar` already does), so the
+     three stars of the sidebar cannot drift apart. Dim until touched, like the ✕ of a favourite
+     row and the trash of a session row: on touch there is no hover to reveal it with. */
+  #dirList .entry { padding-right: 32px; }
+  .entry .rowstar { position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+    border: 1px solid transparent; background: none; color: var(--muted); padding: 5px;
+    line-height: 0; border-radius: 6px; opacity: .4; display: inline-flex;
+    transition: opacity .15s; }
+  .entry:hover .rowstar { opacity: .85; }
+  .entry .rowstar:hover { opacity: 1; background: rgba(255,255,255,.07); }
+  .entry .rowstar[aria-pressed="true"] { color: var(--amber); opacity: 1; }
+  .entry .rowstar[aria-pressed="true"] svg { fill: currentColor; }
   aside .actions { display: flex; gap: 8px; flex-wrap: wrap; }
   #stats { font-size: 12px; color: var(--muted); margin-top: 6px; }
   /* the WORD of each number line is chrome: the app's ONE bold step (600, never the UA's 700);
