@@ -5830,7 +5830,12 @@ if (want("groups")) {
     && rUp.sb.oh > 1 && rUp.sb.oh < natOpen && rUp.s.exp === 'true';
   const rollEnds = rShut.sb.disp === 'none' && rShut.sb.roll === false && rShut.sb.inline === ''
     && rOpen.sb.disp === 'block' && rOpen.sb.roll === false && rOpen.sb.inline === ''
-    && Math.abs(rOpen.sb.oh - natOpen) <= 2;
+    && Math.abs(rOpen.sb.oh - natOpen) <= 2
+    // «a lista interior nunca é re-rolada» cobria DURANTE (em `rollDown`) e também depois
+    // de a caixa aterrar — mas o *scroll* reaberto só era IMPRESSO: uma mutação que o
+    // zera no instante em que o ror acaba (`dl.scrollTop = 0` no `finish`, 2026-11-27) deixou
+    // todas as bandeiras verdadeiras. Isto é o dono que faltava.
+    && rOpen.sb.dl === parked.top;
   const pinOk = grow.grew >= grow.box;                      // CSS owns the height again
   const rmOk = rRM.sb.disp === 'none' && rRM.sb.oh === 0 && rRM.sb.roll === false;
   const noAnimOk = g2.rollClean === 0 && g3.rollClean === 0;   // a load or a swap never rolls
