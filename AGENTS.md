@@ -63,8 +63,8 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 | the layout, geometry or gestures of **one** region (chat, composer, drawer, sidebar, nav popup, kebab) | that region's scenario, one run | 6–38 s |
 | `static/vendor/**` (a library bump) | `python3 tools/vendorcheck.py` (provenance of what we ship, ~0.1 s); for marked also `tools/markdiff.mjs` then `tools/markshot.mjs`; `--scenario net` **only if the file name changed** (SHELL in sw.js) | ~1 min + the render probes |
 | behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 93 s |
-| `server.py`, protocol, SSE lifecycle, security guards, deletion, push | `tools/servercheck.py` (the confinement guards, 44 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
-| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, `renderMd`, the EventHub ring, the selection clamp/`dropChatSelection` — they hang off the redraw doors and the panel gesture) | `--scenario all` | 270 s |
+| `server.py`, protocol, SSE lifecycle, security guards, deletion, push, favourites | `tools/servercheck.py` (the confinement guards, 60 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
+| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, `renderMd`, the EventHub ring, the selection clamp/`dropChatSelection` — they hang off the redraw doors and the panel gesture, the favourites store crosses the pipe) | `--scenario all` | 291 s |
 
 Rules of the same rank as the table:
 
@@ -77,7 +77,10 @@ Rules of the same rank as the table:
   three loaded runs on 2026-11-26, green alone in 31 s), and `groups`'s
   `motionOk` — its `trA.peak <= GROUP_PEAK_MAX` term read **83** against the 81
   tolerance in a loaded run (2026-11-26), green alone and green twice with `side` right
-  before it. Do not widen the tolerance on the strength of one loaded run.
+  before it. Do not widen the tolerance on the strength of one loaded run. (**2026-11-27:** a
+  *different* term of the same flag — `|settled edge − last sampled edge| <= 1 px` — went red
+  alone when a caption grew the Sessions body ~50 px; it was a phase-sensitive instant and was
+  replaced by a pair, see the lesson below. The peak term above is untouched.)
 - **A flake that needs a specific predecessor is a different animal.** `bulk`'s count line
   reads `2/6 abertas` under a menu that says `4 fechadas` when `nav` runs right before it
   (green alone, green after `groups`, green after `sel`), and it was proven **pre-existing**
@@ -144,8 +147,8 @@ not a promise:
 | tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
-| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel |
-| push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu |
+| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · favs 24 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel |
+| push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu · the reader's favourite folders: the list is the SERVER's (a real reload re-adopts it from config.json), the star is the folder you are IN, a favourite navigates AND lines the panel up, an ✕ removes the star and never the folder, and with none there is no caption |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
   npm artifact recorded in `tools/vendor.json` (package, version, the file inside the tarball,
@@ -169,8 +172,11 @@ not a promise:
   code-block drag of `drawer` landed the same day (drawer 16→17 s; `tables` re-measured at
   7 s with its new half — the waits overlap), and when `tables` grew its nested half and
   `tools/realhistory.mjs` arrived the same day again (`tables` 7→9 s, `all` 262→263 s), and
-  when the selection probe `sel` joined the area tier (2026-11-27: 13 s, `all` 263→270 s, 26→27 guards):
-  **`core` = 93 s (14 guards), `all` = 270 s (27 guards), one
+  when the selection probe `sel` joined the area tier (2026-11-27: 13 s, `all` 263→270 s, 26→27 guards),
+  and when the favourites probe `favs` joined it the same day (24 s — it really reloads the
+  page and really taps the drawer; `all` 270→291 s, 27→28 guards; the `side` fixture grew the
+  same day and re-measured at the same 22 s):
+  **`core` = 93 s (14 guards), `all` = 291 s (28 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -191,7 +197,7 @@ set as a token no scenario matches — `core+windows` silently ran one scenario)
   session's history and prints bubbles painted, nested wrappers, and every uncaught page
   error with the frame that threw — the only probe that measures «a whole session is
   missing» rather than a fixture's shape, and it exits non-zero on any exception.
-- `tools/servercheck.py` runs the security guards (44 checks, ~2 s, no browser): a real
+- `tools/servercheck.py` runs the security guards (60 checks, ~2 s, no browser): a real
   server.py in a /tmp sandbox with its own `sessions_dir` **and its own VAPID key** (the push
   store lives next to the key, so a sandbox that overrode only the sessions dir would write a
   subscription into a real install — `probe_harmless` compares the real one). Every destructive
@@ -695,6 +701,20 @@ page asks: `GET /api/live_turn`.
   the path row there, so `.pathrow` yields 46 px while the drawer is open — which needed
   `.pathrow input { min-width: 0 }`: a flex item's content-based minimum refuses to shrink, and
   the items spill past the container's padded edge (that is why the padding alone did nothing).
+- **The reader's favourite folders live on the SERVER** (`config.json → "favs"`, `POST
+  /api/favs`, and the list rides `/api/status` — there is no `GET /api/favs`): the phone and
+  the laptop reach the same process, so one list is one list, where a localStorage list would
+  be one per browser. The write is read-modify-write from the FILE (a hand edit made while the
+  server runs must survive it), and the read is mtime-keyed (a hand edit is picked up). Only
+  *earning* a star requires the folder to exist: **removing one never may**, because the row of
+  a folder that outlived its star is the only door that clears it from a phone.
+- **`#favList` is a separate list from `#dirList`**, never inside it: `browse()` does
+  `list.innerHTML = ''` on the folder list at every navigation, which would wipe the
+  favourites from the screen while the server still holds them. A favourite row navigates
+  through the same door as a folder row (`browse(path, true)` — it brings the panel alignment
+  with it) and its ✕ is `pressAction`, so the tap never also opens the folder. The caption
+  («Favouritas (N)») is not rendered at all when there are none, and a path is never
+  re-worded by a language swap — it is not chrome we draw.
 - `aside` is `overflow: hidden auto` (the sections are regularly taller than the window;
   a plain `hidden` clipped the Interface pickers out of reach). `#dirList`/`#sessionList`
   keep their own 26vh scroll on desktop, unlimited in the mobile drawer. «➕ Nova sessão»
@@ -1239,6 +1259,24 @@ any raw key, or any word of pi's that moved.
   red for a year while the app behaved exactly as designed. When a step measures a
   precondition, it must **establish** it (drop what is not its own) and print how much it
   dropped, so contamination is reported instead of charged to the app.
+- **A mutation anchor must be unique.** A `str.replace(old, new, 1)` aimed at
+  `el.onclick = () => browse(path, true);` hit the FIRST match in the file (`dirEntry`, the folder
+  rows), not the favourite row it was written for: the run came back green about an app the
+  mutation never touched. Assert `count == 1` (or anchor on a trailing comment) and print the line
+  number that changed.
+- **An instant that compares a mid-flight sample with a settled state is phase-sensitive — assert
+  the pair the app DECLARES.** `groups` charged the app for `|settled edge − last rAF sample| > 1 px`
+  when the sampler legitimately landed one tail-slice step before the end (measured: last sample
+  623px, the animation's last keyframe 768px and the settled box 768px — nothing snapped). The
+  phase-free form of «the handoff is silent» is *the height the animation says it will reach* vs
+  *the height CSS gives afterwards* (±1px) plus `getAnimations().length === 0` at rest: it bites a
+  real snap (MG-1, the animation ending 60px short: three of four traces false, printed
+  «keyframe 708px vs caixa 768px») and it does not care when the sampler ran.
+- **A step that taps a *named* fixture row dies when the panel grows.** `side` always tapped
+  `pasta_3`; one caption added above the folder list moved the rows out of the drawer's band,
+  `rowPt` came back `null`, and the guard went false naming nothing about the app. Take any row
+  fully in view (and print how many there were), and make the destination big enough that the
+  claimed outcome is reachable — tapping an EMPTY folder cannot line a panel up.
 - **A tier-dependent check must put the page in the tier itself.** After a step that calls
   `clearDeviceMetricsOverride`, the harness window is 520px — a «desktop» read there is a
   phone read that agrees with itself, and the check comparing two tiers is vacuous.

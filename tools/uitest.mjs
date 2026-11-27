@@ -7767,7 +7767,7 @@ ws.close(); chrome.kill(); server.kill(); await sleep(600);   // let chromium cl
 {
   const ran = ALL_SCENARIOS.filter((n) => want(n));
   console.log(`\nharness ran ${ran.length} scenario(s) [${ran.join(" ")}] in ${((Date.now() - T0) / 1000).toFixed(0)}s`
-    + `\n  tiers: core ~93s · one area 6–38s · all ~270s (measured 2026-11-27) — pick the cheapest the diff fits (AGENTS.md).`);
+    + `\n  tiers: core ~93s · one area 6–38s · all ~291s (measured 2026-11-27) — pick the cheapest the diff fits (AGENTS.md).`);
 }
 console.log(KEEP ? "  sandbox kept for eyeballing: " + box : "  sandbox removed (pass --keep to keep it)");
 if (!KEEP) { try { rmSync(box, { recursive: true, force: true }); } catch (e) { console.log("  (sandbox left behind:", e.code + ")"); } }

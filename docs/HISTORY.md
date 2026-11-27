@@ -4591,3 +4591,126 @@ Corridas: `tables` sozinho 9 s (verde), `tables+drawer` 20 s (verde — o passo 
 bloco de código na gaveta não se importa com a largura, as bandas são
 `pointer-events: none`), e a captura `--shots` do mesmo cenário mostra o bloco com o corte
 a dissolver-se em ~18 px.
+
+---
+
+## 2026-11-27 — favouritas: a lista é do servidor, e o cenário apanhou um bug no primeiro dia
+
+**O pedido.** «Avancemos agora para os favoritos» — pastas marcadas pelo leitor, para não
+andar sempre a escrever caminhos. O esboço do utilizador propunha *localStorage* «com um
+token, para não andar à mistura de outros *localStorages*». O token não ficou: *localStorage*
+já é isolado por origem, por isso o valor já não se mistura com o de nenhum outro site; e
+qualquer coisa que consiga ler esse valor já tem o `app.js` e o `server.py` à frente. O que
+importava era outra coisa: **o pedido era «o mesmo utilizador em vários aparelhos»**, e o
+telemóvel e o portátil batem no MESMO processo — uma lista em cada browser seria duas listas.
+Ficou em `config.json → "favs"` (uma chave ao lado das outras, não um ficheiro novo, não
+*localStorage*).
+
+**As portas.** `POST /api/favs` com `{path, want}`; a lista volta por onde a página já
+pergunta — `/api/status` —, por isso `adoptFavs()` corre no mesmo sítio onde o estado já era
+adoptado e não há `GET /api/favs` (o `servercheck` exige o 404). A escrita é
+leitura-modificação-escrita do ficheiro com `os.replace`; a leitura tem cache pelo *mtime*,
+por isso editar o `config.json` à mão funciona e é lido na volta seguinte.
+
+**O bug que o cenário apanhou na primeira corrida, antes de eu o ter escrito como regra.**
+A guarda «isto é uma pasta?» estava à frente dos DOIS verbos. Resultado medido no `--scenario
+favs`: depois de tirar a pasta do disco, o ✕ da sua linha respondia 400 e a linha ficava
+`{"rows": 2}` — **a estrela de uma pasta que já não existe tornava-se impossível de remover
+de um telefone**, que era exatamente o caso que o desenho tinha prometido guardar («a linha
+fica, é a única porta para a limpar»). O `isdir` passou a guardar só quem *ganha* estrela;
+`favs_remove_needs_no_folder` e `favs_gone_cannot_be_re_earned` são hoje as duas verificações
+que o dizem. O `--scenario favs` imprime o caso: a linha de `sumiu` continua, e a recusa é
+dita na língua da página («that directory does not exist» → «essa pasta não existe»).
+
+**A armadilha do esboço, que o `AGENTS.md` agora proíbe:** renderizar as favoritas dentro de
+`#dirList`. `browse()` faz `list.innerHTML = ''` à lista de pastas em TODA a navegação — as
+favoritas desapareciam do ecrã enquanto o servidor as continuava a ter. `#favList` é uma
+lista separada, e a mutação U-C (um só `innerHTML = ''` para as duas) foi corrida para que
+essa proibição tenha bandeira: `persistir/navegar/desestrelar/vazio` falsos, com
+`tocar numa favorita: {cur: []}` impresso.
+
+**Instrumentos.** `tools/servercheck.py` foi de 44 para **60** verificações (~2 s, sem
+browser); a sandbox passou a ter o seu próprio `config.json` e o seu próprio VAPID, e a
+verificação `favs_never_touch_the_real_config` compara a config REAL da instalação antes e
+depois. O cenário novo `favs` (tier `area`, **24 s**, 11 bandeiras com nome) faz toques
+verdadeiros na gaveta e um `location.reload()` verdadeiro — a lista volta do disco, sem
+*localStorage* — e verifica que a ordem vem do servidor, que uma favorita navega **e alinha o
+painel**, que o ✕ não abre a pasta nem a apaga, e que sem favoritas não há legenda nenhuma.
+
+**As mutações (todas repostas byte-clean, provadas com `cmp`):**
+
+    S-A  `write_favs` a escrever a CONFIG em memória em vez do ficheiro
+         → três falhas com nome: `human_key` desaparece do ficheiro, o `push.ttl`
+           escrito à mão volta ao default 300, e as duas verificações da config
+           partida deixam de dizer 500 (a escrita «conserta» por cima)
+    S-B  o teto de 64 fora      → `favs_cap_holds`
+    S-C  o `isdir` de volta aos dois verbos → `favs_remove_needs_no_folder`
+    U-A  `setFav` sem POST      → estrela não chega ao disco (`config.json no sandbox: undefined`)
+    U-B  a linha navega sem `true` → `alinhar false`, com o painel parado a 356 px do topo
+    U-C  um wipe para as duas listas → as favoritas somem ao navegar
+
+**A primeira versão da U-B foi vacua, e a lição fica no `AGENTS.md`:** a âncora
+`el.onclick = () => browse(path, true);` existe **duas vezes** no ficheiro (na linha de pasta
+`dirEntry` e na de favorita); `str.replace(..., 1)` mudou a primeira e a corrida veio verde
+sobre uma aplicação que a mutação não tinha tocado. Agora: `assert count == 1` e imprimir a
+linha que mudou.
+
+**Uma bandeira vermelha que não era da aplicação.** O `--scenario side` ficou vermelho
+**sozinho** no mesmo dia em que a legenda «Diretório atual» (+~30 px) entrou no painel: o
+passo tocava sempre na linha chamada `pasta_3`, e com a legenda nova essa linha saiu da banda
+visível da gaveta — `rowPt` vinha `null`, a sequência de toques não acontecia, e `alignOk` ia
+vermelho sem nomear nada. Corrigiu-se o instrumento (toca em QUALQUER linha de pasta totalmente
+à vista, e imprime quantas havia) e o *fixture* (todas as `pasta_i` passam a ter filhos: tocar
+numa pasta VAZIA não pode alinhar um painel, porque não há lista suficiente para rolar).
+`side` re-meedido: **22 s**, como antes.
+
+---
+
+## 2026-11-27 — uma guarda que cobrava à aplicação o atraso do amostrador
+
+**O sinal.** `--scenario groups` vermelho **sozinho**, quando antes estava verde sozinho
+sempre. Confirmado com o *archive*: `git archive HEAD | tar -x -C /tmp/webpi_head2` → HEAD
+verde 3/3, minha árvore vermelha 2/2. Era meu, e não era ruído.
+
+**O que a guarda dizia.** Dentro de `motionOk`, o termo «a aresta estabilizada é onde o último
+quadro a pôs (`<= 1 px`)». **O que aconteceu:** com a legenda nova, o corpo de Sessões cresceu
+~50 px e passou a haver mais corpo debaixo da dobra — e o troço debaixo da dobra anda a
+`GROUP_TAIL_SPEEDUP`× (3×), ~180 px por quadro. Uma amostra `requestAnimationFrame` cai
+legitimamente um troço antes do fim da animação. Medido na página: última amostra **623 px**,
+o *keyframe* final da animação **768 px**, a caixa estabilizada **768 px**. A aplicação nunca
+saltou; saltou a amostra, e o topo da primeira secção estava 2 px do lado errado de um
+tolerância de 1 px por causa da fase.
+
+**O que ficou no lugar (substituição, não afrouxamento).** A afirmação é «a entrega é
+silenciosa», e ela tem uma forma que não depende de quando se amostra: **a altura que a
+animação diz que vai alcançar** (o último *keyframe*, lido do efeito com
+`effect.getKeyframes()`) **tem de ser a altura que a CSS dá depois** (±1 px), e mais
+`getAnimations().length === 0` no repouso. O par antigo (aresta estabilizada vs última
+amostra) continua **impresso** na linha do traço, para que uma deriva continue visível sem
+ser cobrada à aplicação. A mutação que prova que a guarda nova morde:
+
+    MG-1  `const to = expand ? nat : 0` → `nat - 60` (a animação acaba 60 px antes de
+          onde a CSS deixa a caixa)
+          → `handoffA=false (keyframe 708px vs caixa 768px)`, três dos quatro traços
+            falsos (okA/okC/okD), `motionOk=false` — reproduz a classe de erro que o
+            `AGENTS.md` já documenta («uma caixa presa a um pixel medido deixa de
+            crescer com o conteúdo vivo»)
+
+Também passou a imprimir as **partes** de `motionOk` (era uma conjunção longa que só dizia a
+bandeira final) e o objeto cru de cada traço, que foi o que permitiu ler «okA=false» e ir
+procurar o termo exato em vez de adivinhar qual.
+
+**O par `groups+favs`, e o que dele se sabe (medido, sem hipótese escrita como facto).** Em
+parelha, `groups` ficou vermelho com `okA..okD` todos verdadeiros — o termo que caiu não é o
+da entrega, é outro de `motionOk` (a caixa de Sessões está mais alta num sandbox onde outro
+cenário já mexeu nas pastas partilhadas do *fixture*: os *mkdir* e `rmSync` de um cenário são
+o *fixture* do seguinte). Prove-se que **não é do meu diff** com o *archive* de HEAD limpo:
+mesma parelha, mesma bandeira (16/17) com zero do diff lá. Com a guarda da entrega trocada, o
+`--scenario all` (onde `bulk` corre mesmo antes de `groups`) veio 28/28 — uma corrida, não
+três; fica dito como *soft spot* com predecessor, tal como a linha de contagem do `bulk`.
+
+**Corridas do registo:** `groups` sozinho **38 s** verde com a guarda nova;
+`--scenario all` **291 s, 28 bandeiras, 0 PROBLEM** (2026-11-27) — o `groups` carregado que
+costumava cair pela tolerância do pico não caiu nessa corrida, e o pico continua 63/60 contra
+o teto declarado de 60 e a tolerância de 81. O termo do pico (`trA.peak <= GROUP_PEAK_MAX`)
+não foi tocado.
