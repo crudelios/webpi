@@ -4430,3 +4430,114 @@ visível «não consegui mostrar esta mensagem» + o erro na consola) transforma
 clismo silencioso num relato visível; não a implementei sem o utilizador decidir, porque
 esconde bugs que de outra forma se veem — e é exatamente a fronteira que o `AGENTS.md`
 proíbe atravessar sem o dizer.
+
+---
+
+## 2026-11-27 — a seleção comia a página inteira (e as asas que ela tem)
+
+**O relato.** «Quando quero seleccionar texto, parece que está tudo seleccionável… um
+dedo do sítio errado e de repente **selecciona a página quase toda**. Parece que não
+limite o texto à bolha onde comecei a seleccionar.» A primeira tentativa que se fez
+no dia ainda não tinha as duas metades que seguem, e o utilizador pediu para a
+reverter («parece-me bem… continua tudo seleccionável»): sem a parte do *dono do dedo*,
+limite nenhum servia de nada porque o gesto que devia segurar a seleção ia abrir a
+gaveta. Perguntado e confirmado antes de implementar: o limite é **o turno**, não a
+bolha; a barra lateral (o caminho, o nome da sessão) **fica** selecionável; faz-se tudo.
+
+**O que havia antes de mexer (medido, não lembrado).** Zero regras `user-select` em
+todo o `app.css`. Uma seleção plantada à mão da bolha 1 à bolha 6 atravessava **6
+`.msg`** e o `selectionchange` disparava. Ou seja: não havia *nada* que limitasse, e o
+`#chat` é um `<div>` contínuo — uma longa-press a começar no cabeçalho de uma bolha
+(«user⋯», «pi», o ⋯, o «✓ 8s», as legendas «Comando:»/«Resultado:», as faixas de
+esmaecimento, o marcador «início da conversa», os avisos que se apagam) arrastava tudo
+isso atrás. O rato sintético do *headless* **não selecciona nada** (0 caracteres com
+`Input.dispatchMouseEvent`) e a longa-press do telemóvel não é reproduzível aqui — por
+isso a sonda planta a seleção (`setBaseAndExtent`) e afere o que a guarda promete.
+
+**A fronteira tem dois donos, e não são permutáveis.**
+
+1. **O CSS diz O QUE é texto.** A regra é **invertida**: `#chat { user-select: none }`
+   e uma *allowlist* do que é texto (`.md`, `pre`, `.tres`, `.targs`, `.tdiff`). Foi
+   essa a ordem e é o ponto inteiro: uma lista de «chrome» teria de crescer com cada
+   *widget* que se desenhe, a lista de texto está acabada. Consequência medida: um
+   `input`/`label` de *checkbox* dentro de `.md` passa a ser texto — aceito
+   deliberadamente, um *checkbox* com texto selecionável não é um defeito. As
+   `.tfade` precisam do **seu** `none` (vivem dentro de uma caixa que é texto e
+   herdavam `text`); a barra lateral fica `auto` de propósito (um caminho copia-se).
+2. **O JS diz ONDE pára.** `clampSelToTurn()` — uma seleção nunca passa do **turno**
+   (a bolha do utilizador que o abriu até ao próximo), nunca da bolha: uma mensagem do
+   pi é espalhada por uma bolha de texto + bolha de raciocínio + dúzias de cartões, e um
+   muro por bolha cortaria uma resposta ao meio. É a mesma noção que o *re-anchor
+   dedupe* percorre (`TURN_CAP`). Escreve **só quando a seleção já está fora** do turno
+   (a regra do par do `AGENTS.md`), e **só o fim**: a âncora fica onde o leitor a pôs,
+   para que a asa que ele segura continue a ser a dele; `setBaseAndExtent` em vez de
+   `addRange` para manter os papéis de *anchor*/*focus* (`isBackwards` continua a seguir
+   a geometria); `selWriting` fecha a recusão (escrever dispara o próprio evento);
+   `turnMemo` evita percorrer o chat a cada evento de um arrastar.
+3. **A asa da seleção fica com o dedo.** `selectionHolds(x, y)` dentro do
+   `bindPanelDrag`: o **gémeo** do `scrollerWants` (mesma forma de propósito — decidido
+   **uma vez por dedo**, no ponto onde o dedo **começou**, e entrega o dedo em vez de o
+   tirar de volta). Sem isto, puxar uma alça abria a gaveta — era exatamente o incómodo
+   relatado. E as portas que **terminam** uma seleção: o gesto do painel (`onArm`),
+   `fullResync`, `insertOlder`, `__bulk` — porque as bolhas delas podem ser exatamente
+   aquelas onde a seleção aponta (um *range* num nó desanexado é o comportamento
+   fantasma). Deliberadamente **não** um simples rolagem de página: seleccionar → rolar
+   → copiar é um fluxo real num telemóvel, e com o corte pelo turno uma seleção que
+   sobrevive à rolagem continua limitada a um turno.
+4. **Dois toques dentro de uma caixa de código = UMA linha.** A dupla-press nativa
+   apanha um fragmento delimitado por espaços, que dentro dum *log* não serve para
+   nada; uma linha é exatamente o que se copia do output do pi. O *caret* vem como
+   offset de caracteres em `box.textContent` e `pointAtOffset()` mapeia-o de volta para
+   (nó, offset) — **um diff espalha o texto por `<span>`s**, por isso um offset direto
+   nunca seleciona. A prosa fica com a seleção de palavra nativa **de propósito**: é boa
+   e esta porta só a combateria.
+
+**Custo novo:** `--scenario sel` **13 s** (tier `area`); `all` **263 → 270 s**, 26 → **27**
+guardas. Corridas de confirmação: `sel` sozinho (13 s, verde), `tables+sel`, `bulk+sel`,
+`composer+drawer+windows+tables+sel`, e `nav+groups+bulk+composer+drawer+windows+tables+sel`
+= 8 cenários, **0 PROBLEM**, 143 s.
+
+**As cinco mutações, cada uma a mostrar a bandeira com nome (todas repostas byte-clean com `cmp`):**
+
+    M1 a regra do `#chat` comentada
+       → css=false; chrome lido `auto` em who/kebab/tstat/insep/outsep/front/notice
+         (só o `.tfade` fica `none` — tem regra própria, como se documentou)
+    M2 `clampSelToTurn` a devolver logo
+       → corte=false e o C) da sonda a queixa reproduzida: «parou no índice 11 (queria 4)
+          · atravessa 10 bolhas · 901 chars»
+    M3 `selectionHolds` a devolver `false`
+       → asa=false: «arrasto a começar NA asa: aberto **true** · seleção ainda com 0 chars»
+         — abrir a gaveta a puxar a asa, o incómodo relatado, preto no branco
+    M4 porta dos dois toques desligada
+       → linha=false: «"" queria "saida 1-L3 zzzzz…" · 0 chars duma caixa de 143»
+    M5 os cinco `dropChatSelection()` desligados
+       → portas=false: «depois de __bulk: rangeCount **1**, 143 chars» e asa=false (a
+         porta do gesto é a mesma função)
+
+**O que só a corrida carregada ensinou** (sozinha, `sel` estava verde; em `--scenario all`
+rebentava — três armadilhas diferentes na mesma sonda):
+
+- `.chatTop` **não existe em todos os chats**: passou a leitura obrigatória para
+  `.compactCard summary` (o divisor é chrome e está sempre lá) e `.chatTop` ficou opcional,
+  impresso. Uma leitura que pode faltar tem de ser tratada como tal, não como falha.
+- **«a última bolha com `.md p`» era o divisor de compactação**: o `summary` dele é
+  *markdown*, e é `details.compactCard` sem ancestral `.msg`. Marca-se o *fixture*
+  (`el.dataset.selfix`) e leem-se **as nossas** bolhas nos actos seguintes.
+- **Estacionar uma posição não é escrever `scrollTop` uma vez**: o `stickBottom` do app
+  repõe o fundo por baixo do passo. O laço de até 6 escritas, com a rect **daquilo que se
+  mede** (a primeira rect da plantação), não a da bolha — uma bolha mais alta que a janela
+  do chat nunca pode «caber» nela. Imprime `tries`/`lineTop` para se poder ler.
+
+**Um vermelho que não era meu, provado.** `bulk` fica vermelho quando `nav` corre mesmo
+antes (a linha de contagem diz `4 fechadas` com o chat real em `2/6 abertas`); verde
+sozinho, verde depois de `groups`, verde depois de `sel`. Provado **pré-existente** a
+correr `nav+bulk` de um HEAD limpo extraído com `git archive HEAD | tar -x -C
+/tmp/webpi_head` (nada do meu diff lá) — mesma linha de PROBLEM. Esse *archive* é a porta
+barata para responder «é meu?» sem tocar numa árvore suja (a alternativa seria *stash* com
+trabalho por commitar, exatamente o que a regra do `AGENTS.md` proíbe). Fica registado no
+`AGENTS.md` como *soft spot* com predecessor; a diferença real observada (2/6 vs 4/6
+fechadas) é a linha de contagem do menu atrasada, não as bolhas — não mexi, e fica dito.
+
+**Não foi feito (deliberado):** nada de duplo-toque na prosa (a palavra nativa fica); nada
+de limpar seleção numa rolagem simples; `realhistory.mjs` não cobre seleções (é um
+instrumento de pintura de histórico, lê e não escreve).

@@ -64,7 +64,7 @@ what it is about to run, forwards `--port/--keep/--shots`, and never restarts an
 | `static/vendor/**` (a library bump) | `python3 tools/vendorcheck.py` (provenance of what we ship, ~0.1 s); for marked also `tools/markdiff.mjs` then `tools/markshot.mjs`; `--scenario net` **only if the file name changed** (SHELL in sw.js) | ~1 min + the render probes |
 | behaviour: pi events, live turn, rendering, scroll pins, session/bridge state | `node tools/uitest.mjs --scenario core` (or `tools/check.sh behaviour`) | 93 s |
 | `server.py`, protocol, SSE lifecycle, security guards, deletion, push | `tools/servercheck.py` (the confinement guards, 44 checks in ~2 s, no browser) + the named scenario(s); `tools/live_fold.py` for the fold, `tools/pushcheck.py` / `--scenario deep` for push | as long as it needs |
-| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, `renderMd`, the EventHub ring) | `--scenario all` | 262 s |
+| a page-global or shared machinery (`smartScroll`, `markMore`, `batchScroll`, `pressAction`, `flashTemp`, `T()`, `renderMd`, the EventHub ring, the selection clamp/`dropChatSelection` — they hang off the redraw doors and the panel gesture) | `--scenario all` | 270 s |
 
 Rules of the same rank as the table:
 
@@ -78,6 +78,12 @@ Rules of the same rank as the table:
   `motionOk` — its `trA.peak <= GROUP_PEAK_MAX` term read **83** against the 81
   tolerance in a loaded run (2026-11-26), green alone and green twice with `side` right
   before it. Do not widen the tolerance on the strength of one loaded run.
+- **A flake that needs a specific predecessor is a different animal.** `bulk`'s count line
+  reads `2/6 abertas` under a menu that says `4 fechadas` when `nav` runs right before it
+  (green alone, green after `groups`, green after `sel`), and it was proven **pre-existing**
+  on 2026-11-27 by running `nav+bulk` out of a clean HEAD (`git archive HEAD | tar -x -C
+  /tmp/webpi_head`, none of my diff in it) and reading the same PROBLEM. That archive trick
+  is the cheap way to answer «is it mine?» without touching a dirty tree.
 - `node --check` sees syntax only — it cannot see a renamed or typo'd page global, and
   `lang`/`compact` exist because exactly that regression shipped. Only a run catches it.
 - **A cost quoted in the harness table is a measurement too**: if a run of yours changes a
@@ -137,7 +143,7 @@ not a promise:
 | order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 · named 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes · a new session's own file name, adopted from `get_state` |
 | tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
-| lazy 11 · composer 12 | 11–12 | lazy bodies + one scroll per batch · composer wiring |
+| lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
 | drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel |
 | push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu |
 
@@ -162,8 +168,9 @@ not a promise:
   collision (2026-11-26, side 12→22 s), and when the code-block half of `tables` and the
   code-block drag of `drawer` landed the same day (drawer 16→17 s; `tables` re-measured at
   7 s with its new half — the waits overlap), and when `tables` grew its nested half and
-  `tools/realhistory.mjs` arrived the same day again (`tables` 7→9 s, `all` 262→263 s):
-  **`core` = 93 s (14 guards), `all` = 263 s (26 guards), one
+  `tools/realhistory.mjs` arrived the same day again (`tables` 7→9 s, `all` 262→263 s), and
+  when the selection probe `sel` joined the area tier (2026-11-27: 13 s, `all` 263→270 s, 26→27 guards):
+  **`core` = 93 s (14 guards), `all` = 270 s (27 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -641,6 +648,32 @@ page asks: `GET /api/live_turn`.
   catching was answered a different way — the *release point* moved (`--padb` 2 px plus the
   margin tail) and the veil later grew its second, solid layer. What stays forbidden is the
   fake-band technique, not the complaint.
+
+### Selection (the phone, 2026-11-27)
+
+- **Two owners, and they are not interchangeable**: CSS declares WHAT can join a selection
+  (`app.css`: `#chat { user-select: none }` plus an allowlist — `.md`, `pre`, `.tres`,
+  `.targs`, `.tdiff` — the INVERTED form, because a list of chrome grows forever and a list
+  of text does not; the `.tfade` bands need their own `none` since they live inside a box
+  that is text), `app.js` declares HOW FAR it reaches.
+- **A selection never reaches past its TURN** (the user bubble that opened it to the next),
+  never its bubble: one pi message is spread over a text bubble, a reasoning bubble and a
+  dozen cards, so a wall per bubble cuts an answer in half. Same notion as the re-anchor
+  dedupe's `TURN_CAP` walk, for the same reason.
+- **Write the selection only when it is already outside its turn** (the pair rule), and move
+  only the far end: the anchor stays where the reader put it, so the handle they hold stays
+  theirs. `selWriting` guards re-entry (our own write fires `selectionchange`), `turnMemo`
+  keeps a drag from walking the chat per event.
+- **A selection handle owns the finger** (`selectionHolds`, the twin of `scrollerWants`,
+  decided once per finger at its START point, inside `bindPanelDrag`): dragging a handle was
+  opening the drawer, which is what made selecting feel like an accident.
+- **The doors that END a selection** are the panel gesture, `fullResync`, `insertOlder` and
+  `__bulk` (their bubbles may be the ones the range points into). Deliberately NOT a plain
+  scroll: select → scroll → copy is a real flow on a phone, and a selection that survives it
+  is still capped by one turn.
+- **A double-tap inside a box of code or output selects ONE LINE** (`selectLineAt`; the caret
+  is a char offset in `box.textContent` and `pointAtOffset` maps it back to a text node — a
+  diff spreads its text over spans). Prose keeps the native word selection on purpose.
 
 ### Chrome: sidebar, header, menus, composer
 
@@ -1130,6 +1163,24 @@ any raw key, or any word of pi's that moved.
   read `1`, and `rampOk` went red naming nothing. The step now re-asserts the scroll until
   the distance it asked for is the distance it holds, and prints it («distance actually
   held: 14px»). Same rule as the sidebar groups' `setGroupTo`: establish what you measure.
+  **…and re-assert the park, don't write it once**: the app owns the scroll (`stickBottom`
+  pins the tail), so a single `scrollTop` write lands and gets landed back — the `sel`
+  gesture step needed a loop (up to 6 writes, printing `tries`/`lineTop`) before it stopped
+  reporting «the fixture is outside the window» in a loaded run while being green alone.
+  Assert **the measured thing's own rect** (the plant's first client rect), never the box's:
+  a bubble taller than the chat window can never be «inside» it.
+- **Stamp your own fixture children** (`el.dataset.selfix = …`) and read *them* in later
+  acts. Two selectors that read fine alone lied in a loaded run: «the last non-tool bubble»
+  is a webpi notice (no `.md` at all), and «the last own child with a `.md p`» is the
+  compaction divider — it renders its summary as markdown and has no `.msg` ancestor.
+- **A headless Chromium will not select from a synthetic mouse drag** (measured: `chars 0`
+  through `Input.dispatchMouseEvent`), and the phone's long-press is not reproducible here
+  at all. Plant selections with `setBaseAndExtent` and assert the state the guard promises;
+  the gesture itself is not what the scenario can prove.
+- **A selection inside a CLOSED `<details>` reads as empty.** Measured: the Range held 143
+  chars (`cloneContents` too) while `Selection.toString()` said `0` — the card had just been
+  auto-closed by `toolWatcher` because the fixture had appended something under it. Print
+  `details.open` next to such a read, or pick a box whose card is open, before blaming a door.
 - **A fixture created in the middle of a position-sensitive probe invalidates the first
   probe's own touch point.** Measured 2026-11-26: adding the code-block fixture between the
   table fixture's measurement and its drags pushed the table off the point, the point began
