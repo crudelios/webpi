@@ -5551,15 +5551,28 @@ if (want("side")) {
   const lineShape = `(() => { const row = document.getElementById('curRow');
     const rb = row.getBoundingClientRect(), pb = document.getElementById('pathBtn');
     const cs = getComputedStyle(pb);
-    return { rowH: Math.round(rb.height), btnH: Math.round(pb.getBoundingClientRect().height),
-             cursor: cs.cursor, shown: !pb.hidden, inpShown: !document.getElementById('pathInput').hidden,
-             goShown: !document.getElementById('goBtn').hidden,
+    const paint = (el) => { const r = el.getBoundingClientRect();
+      // PINTADO, não o atributo: o 'hidden' é estado para AT, e uma regra de autor com
+      // display (o caso do .curpath { display: block }) ganha ao [hidden] do UA — foi
+      // assim que o rótulo ficou ao lado do editor («o input não tapa totalmente o texto»).
+      return { d: getComputedStyle(el).display !== 'none', w: Math.round(r.width),
+               l: Math.round(r.left), rgt: Math.round(r.right) }; };
+    const INP = document.getElementById('pathInput'), GO = document.getElementById('goBtn');
+    const P = paint(pb), I = paint(INP), G = paint(GO);
+    return { rowH: Math.round(rb.height), rowW: Math.round(rb.width), rowL: Math.round(rb.left),
+             btnH: Math.round(pb.getBoundingClientRect().height),
+             pP: P, pI: I, pG: G,
+             // o par que o olho vê: em edição o campo + «Ir» ENCHEM a linha (não sobra
+             // rótulo nem buraco); em repouso é o rótulo + estrela que a enchem
+             folga: Math.round(rb.width - I.w - G.w),
+             campoDesdeBorda: Math.round(I.l - rb.left),
+             cursor: cs.cursor, shown: P.d, inpShown: I.d, goShown: G.d,
              favShown: getComputedStyle(document.getElementById('favBtn')).display !== 'none',
              tip: pb.title, tipHasPath: pb.title.indexOf(document.getElementById('pathTxt').textContent) >= 0,
              tipHasVerb: pb.title.indexOf(T('path_tap')) >= 0,
              lbl: pb.getAttribute('aria-label'), ariaHasPath: (pb.getAttribute('aria-label') || '').indexOf(document.getElementById('pathTxt').textContent) >= 0,
              focused: document.activeElement ? document.activeElement.id : null,
-             typed: document.getElementById('pathInput').value,
+             typed: INP.value,
              // o mais alto dos filhos É a altura da linha: sem imprimir quem é, um +4px não
              // diz se foi o campo, o «Ir» ou a estrela
              kids: [...document.getElementById('curRow').children].filter((c) => !c.hidden).map((c) =>
@@ -5616,10 +5629,17 @@ if (want("side")) {
     && lpt.ok && !e1.shown && e1.inpShown && e1.goShown && !e1.favShown
     && e1.focused === 'pathInput' && e1.typed === e0.tip.split('\n')[0]
     && Math.abs(e1.rowH - e0.rowH) <= 2
+    // o editor TAPA a linha: o rótulo não está pintado (largura 0) e campo + «Ir» enchem a
+    // linha, colados à borda esquerda (a queixa do utilizador: o input partilhava a linha com
+    // o texto antigo, em vez de o cobrir)
+    && !e1.pP.d && e1.pP.w === 0 && e1.pI.d && e1.campoDesdeBorda <= 1
+    && Math.abs(e1.folga - 6) <= 3
+    // …e em repouso é ao contrário: o rótulo pintado e o campo/«Ir» não pintados
+    && e0.pP.d && e0.pI.w === 0 && !e0.pI.d && !e0.pG.d
     && e2.shown && !e2.inpShown                       // Esc
     && !!target && e3.shown && !e3.inpShown && went === target   // Enter navigou e fechou
     && e4.shown && !e4.inpShown && went === target;   // um toque fora fecha, sem navegar
-  console.log(`  linha->editor:       emrepouso ${JSON.stringify({ h: e0.rowH, kids: e0.kids, cursor: e0.cursor, inp: e0.inpShown, fav: e0.favShown, tip: e0.tip.slice(-24) })} → toque em ${JSON.stringify([lpt.x, lpt.y])} (por cima: ${lpt.ok}) ${JSON.stringify({ h: e1.rowH, kids: e1.kids, shown: e1.shown, inp: e1.inpShown, fav: e1.favShown, foco: e1.focused, valor: e1.typed === e0.tip.split('\n')[0] ? 'o caminho todo' : e1.typed })} → Esc ${JSON.stringify({ shown: e2.shown, inp: e2.inpShown })} → Enter para ${JSON.stringify(target)} ${JSON.stringify({ shown: e3.shown, inp: e3.inpShown, lido: went === target })} → toque fora ${JSON.stringify({ shown: e4.shown, inp: e4.inpShown, caminho: went === target })} (want: abrir com o campo focado e a estrela fora, ALTURA IGUAL, e as três portas de saída — Esc, Enter que navega, toque fora)`);
+  console.log(`  linha->editor:       emrepouso ${JSON.stringify({ h: e0.rowH, w: e0.rowW, label: e0.pP.w, campo: e0.pI.w, folga: e0.folga, kids: e0.kids, cursor: e0.cursor, inp: e0.inpShown, fav: e0.favShown, tip: e0.tip.slice(-24) })} → toque em ${JSON.stringify([lpt.x, lpt.y])} (por cima: ${lpt.ok}) ${JSON.stringify({ h: e1.rowH, w: e1.rowW, label: e1.pP.w, campo: e1.pI.w, ir: e1.pG.w, desdeBorda: e1.campoDesdeBorda, folga: e1.folga, kids: e1.kids, shown: e1.shown, inp: e1.inpShown, fav: e1.favShown, foco: e1.focused, valor: e1.typed === e0.tip.split('\n')[0] ? 'o caminho todo' : e1.typed })} → Esc ${JSON.stringify({ shown: e2.shown, inp: e2.inpShown })} → Enter para ${JSON.stringify(target)} ${JSON.stringify({ shown: e3.shown, inp: e3.inpShown, lido: went === target })} → toque fora ${JSON.stringify({ shown: e4.shown, inp: e4.inpShown, caminho: went === target })} (want: abrir com o campo focado, a estrela FORA e o campo a COBRIR a linha (rótulo 0px, folga = o gap de 6px), ALTURA IGUAL, e as três portas de saída — Esc, Enter que navega, toque fora)`);
 
   const fillOk = collide.pad === '0px' && dbg.row[1] === dbg.sec[1] - 12;
   // o estado de aterragem passou a ser um PAR: o cabeçalho ao/abaixo do topo do painel E a

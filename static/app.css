@@ -211,6 +211,14 @@
     padding: 7px 8px; cursor: pointer; white-space: nowrap; overflow: hidden;
     text-overflow: ellipsis; }
   .currow .curpath:hover { background: var(--panel2); }
+  /* explicit, same idiom as `#lbDel[hidden]` and `#pushRow[hidden]` two rules below: the
+     `display: block` above is an AUTHOR rule, and author rules beat the UA's
+     `[hidden] { display: none }` — so `btn.hidden = true` left the path label PAINTED next to
+     the editor, which is what the user saw («o input não tapa totalmente o texto»: the field
+     shared the line with the label instead of taking it). The attribute is the state for
+     assistive tech; this rule is what makes it the state on screen. Guarded by `side`'s
+     editOk, which now reads the painted boxes, never the attribute. */
+  .currow .curpath[hidden] { display: none; }
   .currow .curpath:focus-visible { outline: none; border-color: var(--thumb-hi); }
   /* while the line IS the editor, the star steps out: the row must not grow (the editor is
      the same height as the label), and starring the folder you are still typing is not a
