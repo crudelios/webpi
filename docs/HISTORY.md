@@ -4798,3 +4798,78 @@ Custo: `favs` 24→25 s; `all` re-medido a 291 s (28 bandeiras). Uma corrida car
 `all` voltou a vermelho no termo do pico do `groups` (`peakA=91` contra a tolerância de 81
 — a fragilidade já escrita acima); o `groups` sozinho ficou verde três vezes seguidas
 (`peakA=63`), e nada neste diff toca o rolamento da barra lateral.
+
+## 2026-11-27 — o ✕ da gaveta: a largura que se lhe cedia era a resposta errada
+
+A pergunta encadeou-se, e foi a objeção do utilizador — não uma sonda minha — que
+desmontou o desenho:
+
+1. «em mobile o form não ocupa o width todo do sidebar; em desktop ocupa, como devia».
+   Medido: o `.pathrow` vai de 12 a 319, exatamente a caixa de conteúdo do `section`
+   (`sec [0…331]`, `secPad 10×12`) — o *recipiente* não estava curto; o buraco era
+   *dentro* dele, os 46 px de `padding-right` que a linha cedia ao ✕ da gaveta.
+2. «Não dá para simplesmente ignorar o X no cálculo. O X só lá passa numa zona muito
+   específica do scroll, e noutros botões esse X nem sequer é considerado.»
+3. A regra que ficou: «por mim o conteúdo do sidebar todo pode ficar à largura total, a
+   única exigência é que um press no X tenha sempre prioridade sobre o que está por baixo».
+
+**A medição que matou a cessão.** O ✕ é `position: fixed`, por isso não se mexe com o
+painel; perguntei à pilha `elementsFromPoint` no centro dele, em três posições do
+`scrollTop` do `aside`:
+
+```
+painel a    0px: primeiro o ✕, por baixo → #grpSessionsHead  (cabeçalho clicável)
+painel a  206px: primeiro o ✕, por baixo → section
+painel a  458px: primeiro o ✕, por baixo → div.entry         (uma fileira de pastas!)
+0 das 3 posições com a linha do caminho debaixo do ✕
+```
+
+A cessão pagava 46 px a **todo** o scroll por uma janela estreita (medida alinhada: linha
+y 24…63, círculo y 12…50 → 26 px de altura em comum), e nos dois sítios onde o ✕ passa
+mesmo sobre controlos ela não protegia nada. Pior: o terceiro caso é uma fileira de
+pastas — um toque naquele ponto fecha a gaveta em vez de abrir a pasta, e nenhuma guarda
+o via, porque o `side` sempre escolheu fileiras no *meio* do painel.
+
+**O que aconteceu quando a cessão saiu (apanhado pelo cenário, não por mim):** sem os
+46 px, a ☆ passou para o fim da linha (283…319) exatamente por baixo do círculo
+(280…318) — e o ✕ ganhou o toque, como a regra diz. O toque em *estrelar* passou a fechar
+a gaveta: 11 das 13 bandeiras do `favs` caíram de uma vez. Estava certo segundo a regra, e
+continuava inaceitável: naquela janela não havia como estrelar a pasta.
+
+**O reparo coerente** é o estado de aterragem nunca deixar um controlo debaixo do círculo.
+`revealDirPanel()` já alinhava o cabeçalho «Diretórios» pelo topo do painel; passa depois a
+empurrar até o fundo do círculo ficar acima do topo da linha do caminho. Empurrar para
+baixo é **menos scroll** — a primeira versão fez `scrollTop += need` e o `side` mostrou-o
+na hora (`align −25`, `st` colado no `max`, a cabeça *acima* do topo): a bandeira imprimia
+os números, e o erro passou de uma hora para um minuto. Corrigido: `Math.max(0, st − need)`.
+Medido a 390 px: cabeçalho 33 px abaixo do topo do painel, linha a começar 6 px abaixo do
+fundo do círculo, e a ☆ outra vez tocável.
+
+**Guardas, cada metade com dona** (`side`, mais uma no `favs`):
+
+- `stackOk` — nas três posições, o primeiro elemento no centro do ✕ é o ✕;
+- `pressOk` — **toque real** no centro do ✕ com uma fileira por baixo: fecha a gaveta
+  (`true`) e não abre a pasta (`navegou false`). A pilha sozinha não prova um toque;
+- `fillOk` / `larguraTotal` — `padding-right: 0px` e o fim da linha = direita do
+  `section` − 12, nos dois níveis, com `docX<=0`: é o travão a quem «repor» a cessão;
+- `alignOk` — passou a **par**: cabeçalho ao/abaixo do topo **e** linha desimpedida do ✕.
+  A palavra «alinhar» já não queria dizer só «colado no topo», e a frase do veredicto
+  dizia mais do que as asserções detrás.
+
+**As três mutações** (todas repostas com `cmp`, byte-clean): M-D tirar o empurrão →
+`alignOk=false` e o `favs` desaba (o toque na estrela vira toque no ✕ — a cena inteira
+cai, exatamente como prevíamos); M-E `#closeMenu { pointer-events: none }` → `stackOk` e
+`pressOk` falsas; M-F a cessão de 46 px de volta → `fillOk` falsa e no `favs`
+`larguraTotal`/`geomOk` falsas.
+
+Custos re-medidos: `side` 22→24 s, `favs` 24→26 s, `all` 291→294 s (28 bandeiras). Na
+corrida carregada das 28, o `bulk` ficou vermelho num termo diferente do já escrito
+(«expandir todas» abriu 3/6): verde sozinho (40 s), verde em `side+bulk` duas vezes, verde
+em `groups+bulk` na árvore suja **e** num `git archive HEAD~2` limpo — o diff em questão
+era o ✕ da gaveta, a anos-luz das cards do chat. Fica anotado no sítio da outra
+observação do `bulk`.
+
+Duas notas de honestidade: primeiro, defendi um desenho que estava errado com números
+certos («a linha ocupa tudo; o buraco é a faixa reservada») — a objeção do utilizador é
+que encontrou o erro, não a minha sonda. Segundo, citei nesta linha duas vezes valores que
+não tinha medido naquele momento; o remédio foi ir medi-los, e é o que está acima.

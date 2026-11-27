@@ -87,7 +87,12 @@ Rules of the same rank as the table:
   (green alone, green after `groups`, green after `sel`), and it was proven **pre-existing**
   on 2026-11-27 by running `nav+bulk` out of a clean HEAD (`git archive HEAD | tar -x -C
   /tmp/webpi_head`, none of my diff in it) and reading the same PROBLEM. That archive trick
-  is the cheap way to answer «is it mine?» without touching a dirty tree.
+  is the cheap way to answer «is it mine?» without touching a dirty tree. On the same day a
+  *different* term of the same scenario went red in a loaded 28-scenario run: «expandir todas»
+  opened **3/6** where it opens 6/6 alone, 6/6 in `side+bulk` twice and 6/6 in `groups+bulk` on
+  both the dirty tree and a clean `git archive HEAD~2`. Same animal: loaded, predecessor-bound,
+  green alone and green in the pairs — and the diff in question was the drawer's ✕, nowhere near
+  the chat's cards.
 - `node --check` sees syntax only — it cannot see a renamed or typo'd page global, and
   `lang`/`compact` exist because exactly that regression shipped. Only a run catches it.
 - **A cost quoted in the harness table is a measurement too**: if a run of yours changes a
@@ -148,7 +153,7 @@ not a promise:
 | tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
-| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · favs 26 · net 25 | 16–26 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), a favourite navigates, an ✕ removes the star not the folder, and none means no caption |
+| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 24 · favs 26 · net 25 | 16–26 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel (a PAIR: the caption lined up and the path row out from under the drawer's ✕) and the ✕ winning a real press wherever it passes · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), a favourite navigates, an ✕ removes the star not the folder, and none means no caption |
 | push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu · the reader's favourite folders: the list is the SERVER's (a real reload re-adopts it from config.json), the star is the folder you are IN, a favourite navigates AND lines the panel up, an ✕ removes the star and never the folder, and with none there is no caption |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
@@ -175,10 +180,11 @@ not a promise:
   `tools/realhistory.mjs` arrived the same day again (`tables` 7→9 s, `all` 262→263 s), and
   when the selection probe `sel` joined the area tier (2026-11-27: 13 s, `all` 263→270 s, 26→27 guards),
   and when the favourites probe `favs` joined it the same day (24 s — it really reloads the
-  page and really taps the drawer; `all` 270→291 s, 27→28 guards; the `side` fixture grew the
+  page and really taps the drawer; `all` 270→291 s, 27→28 guards, later 294 s; the `side` fixture grew the
   same day and re-measured at the same 22 s; `favs` grew its row-geometry probe the next day,
-  24→26 s, with `all` re-measured at the same 291 s):
-  **`core` = 93 s (14 guards), `all` = 291 s (28 guards), one
+  24→26 s, and `side` 22→24 s when the ✕ stack-and-tap probes joined it the same day; `all`
+  re-measured at 294 s, still 28 guards):
+  **`core` = 93 s (14 guards), `all` = 294 s (28 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -699,10 +705,22 @@ page asks: `GET /api/live_turn`.
   loadSessions()`, because the sessions list sits ABOVE the directory section and repainting
   it moves the head being lined up. At the wide tier the aside can run out of scroll first
   (its lists carry their own 26vh caps) — «as high as it can go» is the honest verdict there.
-  The drawer's ✕ is `position: fixed` over whatever the top edge holds, and the alignment puts
-  the path row there, so `.pathrow` yields 46 px while the drawer is open — which needed
-  `.pathrow input { min-width: 0 }`: a flex item's content-based minimum refuses to shrink, and
-  the items spill past the container's padded edge (that is why the padding alone did nothing).
+  The drawer's ✕ (`#closeMenu`) is `position: fixed` and rides OVER the panel's content, and
+  its press beating whatever is under it is the whole rule (the user, 2026-11-27: «todo o
+  conteúdo do sidebar pode ficar à largura total, a única exigência é que um press no X tenha
+  sempre prioridade»). Priority is **stacking order** (z-index 45 over the panel's 40), not a
+  reservation of width — the `.pathrow { padding-right: 46px }` that used to live here was the
+  wrong shape of answer: measured, the ✕ is over the path row in only a narrow scroll window
+  (the row y 24…63 against the fixed circle at 12…50) while the band was paid at every
+  position, and it never covered the places where the ✕ does pass over controls (the Sessions
+  head at scrollTop 0, a folder row at the panel's bottom). What the landing state must never
+  do is park a CONTROL under the circle, so `revealDirPanel()` nudges after aligning —
+  DOWN means LESS scroll (`Math.max(0, …)`, never un-scrolling out of the section) — until the
+  circle's bottom is above the row's top. That is `side`'s `alignOk` pair and its `stackOk`/
+  `pressOk` (the pilha at the ✕'s centre at three panel positions, and a real tap there that
+  closes the drawer instead of opening the folder under it). `.pathrow input { min-width: 0 }`
+  stays for its own reason: a flex item's content-based minimum refuses to shrink, and the
+  items spill past the container's padded edge.
 - **A favourite row is ONE flex row** (`display: flex; align-items: center; gap: 6px`): the drawn
   star (`flex: none`), the path (`flex: 1; min-width: 0` — the same minimum the path row's input
   needed) and the ✕ (absolute, inside the row's own 30 px right band). A `<div class="nm">` inherits
@@ -1267,6 +1285,12 @@ any raw key, or any word of pi's that moved.
   red for a year while the app behaved exactly as designed. When a step measures a
   precondition, it must **establish** it (drop what is not its own) and print how much it
   dropped, so contamination is reported instead of charged to the app.
+- **For a floating overlay, priority is stacking order — never geometry you pay for.** The
+  `padding-right: 46px` that «protected» the path row from the drawer's ✕ cost width at every
+  scroll position and still left the ✕ sitting on top of a group head and a folder row elsewhere
+  (`elementsFromPoint` at the ✕'s centre names what is under it: the ✕ is always first, so the
+  guard has to ask what is SECOND). A guard for an overlay measures the stack at the positions the
+  overlay can reach, and then lands a REAL tap there — a stack read alone does not prove a press.
 - **A CSS comment that describes layout is not evidence.** The rule above the favourite rows said
   «the path on ONE line» while the cascade made it two (`.entry.fav` was a block and `.nm` inherits
   `display: block` from the session rows). I answered the user's «não era suposto…?» from that comment
