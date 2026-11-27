@@ -4541,3 +4541,53 @@ fechadas) é a linha de contagem do menu atrasada, não as bolhas — não mexi,
 **Não foi feito (deliberado):** nada de duplo-toque na prosa (a palavra nativa fica); nada
 de limpar seleção numa rolagem simples; `realhistory.mjs` não cobre seleções (é um
 instrumento de pintura de histórico, lê e não escreve).
+
+---
+
+## 2026-11-27 — a faixa do «a linha continua» era larga de mais (e escondia o que avisava)
+
+**O relato, com a imagem.** «O novo *fade* vertical é muito largo, sobretudo na parte que
+fica totalmente sem ver o texto. Dá para estreitar um pouco essa parte?» — o *fade*
+**de lado** (as bandas `.tfade` do `.prebox`, as mesmas que o `markMoreX()` acende). Na
+captura do utilizador via-se a razão: a banda direita era uma barra sólida que tapava
+uma dezena de caracteres de código.
+
+**A geometria, medida antes de mexer** (e é a conta que explica a queixa, não o gosto):
+o token era `width: 1.8em` com a rampa do gradiente a terminar aos **30%**. O `em` da
+banda **não é** o do código (12 px) — é o do *wrapper* (a fonte do chat, 15 px), porque a
+banda é uma irmã do `<pre>`, não um filho. Logo: **27 px** de banda, dos quais
+**18,9 px** (70%) totalmente sólidos. Estava tudo certo na regra e errado no desenho: o
+`AGENTS.md` dizia bem («a rampa é lida da própria largura da banda, CSS e JS não podem
+derivar») — ninguém tinha reparado que essa largura era grande de propósito acidental.
+
+**O que mudou (uma peça só, o par largura+ponto do gradiente):** `width: 1.2em` com o
+gradiente sólido aos **72%** → **18 px** de banda, **5 px** sólidos (28%). A rampa passa
+a correr quase toda a banda, por isso o corte lê-se como texto a dissolver-se e a parte
+opaca é uma franja de meia linha, não uma parede. Em `app.js` só o comentário e o
+*fallback* do `fadeRampX()`: o valor usado quando as duas bandas estão escondidas
+(`display:none` → `width:auto` → `NaN`) passou de 22 para **18**, para continuar perto do
+token — e a leitura passou a percorrer **todas** as bandas e a usar a primeira que esteja
+pintada, porque a primeira do DOM é a esquerda e, quando ela está escondida, a largura lida
+era `auto` e o *ramp* caía no *fallback* (medido: banda pintada 18 px, *ramp* 14 px).
+
+**A guarda nova (metade do `--scenario tables`, 9 s, custo não se mexeu):** duas bandeiras
+com nome, ambas medidas na página real:
+`banda estreita` — o **solido** é no máximo metade da banda e no máximo 8 px (a relação,
+não um número de gosto), lida do token e do ponto do gradiente **no CSS expedido** mais os
+px que a página pinta; `css/js do ramp de acordo` — a largura que a página pinta é a
+largura que o `markMoreX()` usa para dividir, e é o token `em` × a fonte da banda. **O
+`AGENTS.md` afirmava que «CSS e JS não podem derivar» sem ter dono** — passou a ter.
+
+**As duas mutações (repostas byte-clean com `cmp`):**
+
+    A  o CSS de volta a `1.8em` + gradiente a 30% (a geometria antiga, tal e qual)
+       → «27px pintados · rampa ate 30% => SOLIDOS 18.9px (70% da banda)» e
+         «banda estreita false» — a queixa do utilizador, em números
+    B  `fadeRampX()` a devolver a constante 22 em vez de ler o CSS
+       → «css/js do ramp de acordo false» — a deriva que a nota do `AGENTS.md` jurava
+         impossível, nomeada
+
+Corridas: `tables` sozinho 9 s (verde), `tables+drawer` 20 s (verde — o passo do *drag* do
+bloco de código na gaveta não se importa com a largura, as bandas são
+`pointer-events: none`), e a captura `--shots` do mesmo cenário mostra o bloco com o corte
+a dissolver-se em ~18 px.

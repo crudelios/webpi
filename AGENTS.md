@@ -141,7 +141,7 @@ not a promise:
 | scenario | s | guards |
 |---|---|---|
 | order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 · named 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes · a new session's own file name, adopted from `get_state` |
-| tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
+| tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
 | drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 22 · net 25 | 16–25 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands at the top of the panel |
@@ -520,6 +520,12 @@ page asks: `GET /api/live_turn`.
   sideways twin of `markMore()` (same `> 0.5px` gates, `--fader`/`--fadel` ramped against the band's
   **own width** — `fadeRampX()` reads it, so CSS and JS cannot drift). The wrapper makes the `<pre>` a
   **grandchild** of the markdown box, so every marking door asks for `.prebox > pre`, never `.md > pre`.
+  **The band is narrow and its ramp runs nearly all of it** (`width: 1.2em`, gradient solid at 72%:
+  **18 px** of band, **5 px** solid, measured): the old geometry was **27 px** with **18.9 px** solid —
+  the band's `em` is the **wrapper's** font (15 px), not the code's 12 px, and a ramp ending at 30%
+  left 7 of every 10 px hiding characters («muito largo, sobretudo a parte que fica totalmente sem
+  ver o texto», phone 2026-11-27). `tables` guards the relation (solid ≤ half the band, ≤ 8 px) and
+  that the width the page paints IS the ramp `fadeRampX()` divides by — that note had no owner before.
 - **A wrapper is anchored to the block's OWN parent, never to the markdown box** (`t.parentNode
   .insertBefore(w, t)`, same in `wrapPres`): markdown hands a fenced block or a table indented two
   spaces under a list item (or anything inside a blockquote) to the `<li>`, and `insertBefore` wants a
