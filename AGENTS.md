@@ -153,7 +153,7 @@ not a promise:
 | tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
-| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 33 · favs 28 · net 25 | 16–33 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands on — a PAIR at BOTH tiers: a dirs section taller than the panel's window lines the «Diretório atual» caption up, one that fits leaves the scroll exactly where it was (the painted box, not rows × row-height) — plus the ✕ winning a real press wherever it passes, and the current-folder LINE opening its own editor without the row growing (Esc / a press outside / navigating close it) · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), EVERY folder row carrying its own star (a real tap writes config.json and never opens the folder), a favourite navigates, an ✕ removes the star not the folder, the three kinds of row painting at one height, and none means no caption |
+| drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 34 · favs 28 · net 25 | 16–34 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands on — a PAIR at BOTH tiers: a dirs section taller than the panel's window lines the «Diretório atual» caption up, one that fits leaves the scroll exactly where it was (the painted box, not rows × row-height) — plus the ✕ winning a real press wherever it passes, and the current-folder LINE opening its own editor without the row growing (Esc / a press outside / navigating close it) · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), EVERY folder row carrying its own star (a real tap writes config.json and never opens the folder), a favourite navigates, an ✕ removes the star not the folder, the three kinds of row painting at one height, and none means no caption |
 | push 31 · nav 35 · groups 38 · bulk 38 | 31–38 | push wiring · the jump list · the sidebar groups' roll and its mid-flight handover · the bulk menu · the reader's favourite folders: the list is the SERVER's (a real reload re-adopts it from config.json), the star is the folder you are IN, a favourite navigates AND lines the panel up, an ✕ removes the star and never the folder, and with none there is no caption |
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
@@ -191,7 +191,9 @@ not a promise:
   when the directory panel was rebuilt as «the current folder is a line of its list, every row has
   a star» (`side` 30→33 s for the editor-door probe — a real tap to open, Esc, a real
   Enter that navigates, a real press outside — and `favs` 26→28 s for the two real star taps;
-  `all` re-measured at 303 s and then 305 s, 28/28 green both times, same 28 guards):
+  `all` re-measured at 303 s and then 305 s, 28/28 green both times, same 28 guards; the
+  editor's painted-coverage reads took `side` 33→34 s — `all` was not re-measured for that +1 s,
+  the diff was one CSS rule and one scenario's terms, and `side`+`favs` came back green in 56 s):
   **`core` = 93 s (14 guards), `all` = 303 s (28 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
@@ -770,6 +772,14 @@ page asks: `GET /api/live_turn`.
   it replaces (measured 35→39 px, and the culprit was «Ir», not the field — `side` prints each
   child's height). Guard: `editOk` (±2 px) and `favs`'s `rowStarsOk` (the three kinds of row equal
   within 3 px).
+- **`hidden` is a state for assistive tech, not a paint**: an author rule that sets `display`
+  beats the UA's `[hidden] { display: none }`, so `el.hidden = true` on a control whose class
+  rule says `display: block|flex` leaves it PAINTED. The house idiom is an explicit
+  `<el>[hidden] { display: none }` — already there for `#lbDel` and `#pushRow`, added for
+  `.currow .curpath` on 2026-11-27, where the omission left the path label next to the editor
+  instead of under it («o input não tapa totalmente o texto»). A state guard reads the
+  **painted box**, never `.hidden`: `editOk` read the attribute and stayed green over a bug
+  that was visible on screen.
 - **Every folder row carries its own star** (`.rowstar`, `aria-pressed`, filled hangs off that
   attribute, the svg CLONED from `#favBtn` so the sidebar's stars cannot drift apart): empty adds
   the favourite, filled removes it, and the tap must never open the folder it sits in — hence

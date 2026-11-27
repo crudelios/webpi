@@ -5119,3 +5119,36 @@ Enter precisava mesmo do passo),
 28/28 verde em três corridas. O `PAGE-ERR ReferenceError: streaming is not defined` que
 aparece no `favs` é do *probe* de prontidão a avaliar `streaming` enquanto o `app.js` ainda
 carrega depois de um `location.reload()` (existe no HEAD, e o cenário espera e continua).
+
+
+---
+
+## 2026-11-27 (meses depois do commit anterior, mesmo dia) · «o input não tapa totalmente o texto ao editar»
+
+Olho no ecrã, não no harness: em edição viam-se **o rótulo e o campo lado a lado**
+(`‹/home/zepedro…› [ ojectos/webpi ] [Ir]`), quando eu julgava que o rótulo tinha saído.
+
+**A causa não é minha — e já estava escrita na app.** `setPathEdit()` faz `pathBtn.hidden = true`,
+mas `.currow .curpath { display: block }` é regra **de autor**, e regras de autor ganham ao
+`[hidden] { display: none }` da folha do navegador. O `hidden` ficou verdade para o leitor de
+ecrã e mentira no ecrã. A app já sabia: `#lbDel[hidden] { display: none }` e
+`#pushRow[hidden] { display: none }` existem por essa razão (o comentário do segundo diz
+«.opt sets display:flex, which beats [hidden]»). Faltava o mesmo ao meu botão.
+
+**O que também estava mal era a guarda.** O `editOk` de uma hora antes lia o *atributo*
+(`shown: !pb.hidden`, `inpShown: !pathInput.hidden`) e estava **verde com o bug à vista**.
+Passou a ler **caixa pintada** (`display` + largura do rect) e ganhou o par que o olho vê:
+
+| estado | o que a bandeira exige | medido (gaveta de 390px) |
+|---|---|---|
+| repouso | rótulo pintado; campo e «Ir» não pintados | rótulo 265px · campo 0px · «Ir» 0px |
+| edição | rótulo **0px e não pintado**; campo colado à borda esquerda; campo + «Ir» = linha − o gap de 6px | campo 257px, desde a borda 0 · «Ir» 43px · folga 7px |
+
+**Mutação N-U** (retirar a regra nova): `editOk=false` com o simétrico do que o utilizador viu —
+`label: 126px` pintado, campo espremido a 126px começando a **132px** da borda da linha,
+`folga: 138px`. Reposta por texto exato; `git diff -- static/app.css` eram só +8 linhas.
+
+**Custos:** `side` 33→**34 s**; `all` não re-medido para esse +1 s (a diff era uma regra de CSS
+e os termos de um cenário; `side`+`favs` verdes em 56 s). Nota de método, outra vez: a queixa
+veio do **olho do utilizador**, e o harness tinha acabado de dar verde naquilo — quando uma
+bandeira lê um atributo em vez da caixa pintada, o verde não quer dizer «está no ecrã».
