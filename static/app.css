@@ -630,14 +630,23 @@
      the scroller, a mask-image on the box or the wrapper) stay banned here too: both
      make Chromium lose the clip and the lines get painted outside as a ghost line.
      `#0c0e12` is the block's own background, written twice on purpose: a gradient
-     that ends in a different colour than the box reads as a grey smear. */
+     that ends in a different colour than the box reads as a grey smear.
+     Width and stop are ONE gesture (asked from a phone, 2026-11-27: «muito largo,
+     sobretudo a parte que fica totalmente sem ver o texto»). Measured on the page the
+     old geometry made: a 1.8em band = 27px wide (the em is the WRAPPER's 15px font, not
+     the code's 12px) with the ramp ending at 30% — 18.9px of it, seven out of ten,
+     SOLID: two and a half monospace characters simply hidden under each edge. It is
+     narrower now and the ramp runs nearly all of it: 18px of band, 5px solid.
+     `--scenario tables` guards the relation (solid ≤ half the band, ≤ 8px) and that the
+     width the page paints IS the ramp markMoreX() divides by (mutating either away
+     names the flag). */
   .md .prebox > .tfade { display: none; position: absolute; top: 0; bottom: 0; right: 0;
-    width: 1.8em; pointer-events: none; border-radius: 0 8px 8px 0;
+    width: 1.2em; pointer-events: none; border-radius: 0 8px 8px 0;
     opacity: var(--fader, 1);
-    background: linear-gradient(to right, rgba(12, 14, 18, 0), #0c0e12 30%); }
+    background: linear-gradient(to right, rgba(12, 14, 18, 0), #0c0e12 72%); }
   .md .prebox > .tfade.l { right: auto; left: 0; border-radius: 8px 0 0 8px;
     opacity: var(--fadel, 1);
-    background: linear-gradient(to left, rgba(12, 14, 18, 0), #0c0e12 30%); }
+    background: linear-gradient(to left, rgba(12, 14, 18, 0), #0c0e12 72%); }
   /* :not(.l) for the same reason as :not(.up) above: the left band carries .tfade
      too, so a plain selector could never switch the right one off */
   .md .prebox.moreright > .tfade:not(.l) { display: block; }

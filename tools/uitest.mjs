@@ -2759,6 +2759,12 @@ if (want("tables")) {
                        + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth)),
                  mr: box.classList.contains('moreright'), ml: box.classList.contains('moreleft'),
                  fr: box.style.getPropertyValue('--fader'), fl: box.style.getPropertyValue('--fadel'),
+                 // the band's own geometry, in px: the width it paints, the font that sizes its
+                 // em token (the WRAPPER's font, not the code's — 1.2em of 15px is 18px), and
+                 // the ramp markMoreX() actually divides by
+                 bandW: Math.round(parseFloat(getComputedStyle(bandR).width) * 10) / 10,
+                 bandFont: Math.round(parseFloat(getComputedStyle(bandR).fontSize) * 10) / 10,
+                 rampX: Math.round((box.__rampX || 0) * 10) / 10,
                  bandR: RR(bandR), bandL: RR(bandL), boxR: Math.round(box.getBoundingClientRect().right),
                  boxH: Math.round(box.getBoundingClientRect().height),
                  chatX: Math.round(chat.scrollWidth - chat.clientWidth),
@@ -2778,6 +2784,13 @@ if (want("tables")) {
   const cssTxt = readFileSync(path.join(ROOT, "static", "app.css"), "utf8");
   const mdRule = (/\.md pre \{([^}]*)\}/.exec(cssTxt) || [, ''])[1];
   const toolRule = (/\.msg\.tool \.targs, \.msg\.tool \.tres, \.msg\.tool \.tdiff \{([^}]*)\}/.exec(cssTxt) || [, ''])[1];
+  // the shipped band rule, read from the file (not from the page): its em token and where
+  // its gradient stops being transparent. A band whose ramp ends at 30% is 70% SOLID, and
+  // that was the complaint: «muito largo, sobretudo a parte que fica totalmente sem ver o
+  // texto» (phone, 2026-11-27). The guard is the RELATION, not a taste number.
+  const bandRule = (/\.md \.prebox > \.tfade \{([^}]*)\}/.exec(cssTxt) || [, ''])[1];
+  const bandWtok = parseFloat((/width:\s*([\d.]+)em/.exec(bandRule) || [, ''])[1]);
+  const stopTok = parseFloat((/#0c0e12 (\d+)%/.exec(bandRule) || [, ''])[1]);
   const at = (cb || {}).at || {}, end = (cb || {}).end || {};
   // the wrap detector, in the only unit that cannot lie: CONTENT height vs code lines
   const content = (at.h || 0) - (at.padV || 0);
@@ -2794,10 +2807,22 @@ if (want("tables")) {
     && (cb.reW === 1 && cb.reW2 === 1)
     && at.chatX <= 0 && at.docX <= 0
     && /white-space: pre;/.test(mdRule) && /white-space: pre-wrap/.test(toolRule);
+  // the band's own half: (a) the SOLID part is at most half the band and at most 8px — the
+  // old geometry measured 21.6px of band with 15.1px of it solid, which hid a dozen
+  // characters; (b) the px the page paints IS the em token at the code's font, and the ramp
+  // markMoreX() divides by IS that width — the «CSS and JS cannot drift» note had no owner.
+  const solidFrac = isFinite(stopTok) ? (100 - stopTok) / 100 : 1;
+  const solidPx = Math.round((at.bandW || 0) * solidFrac * 10) / 10;
+  const narrowOk = isFinite(bandWtok) && bandWtok > 0 && bandWtok <= 1.4 && solidFrac <= 0.5
+    && solidPx > 0 && solidPx <= 8;
+  const agreeOk = at.rampX > 4 && Math.abs(at.rampX - at.bandW) < 0.6
+    && at.bandFont > 0 && Math.abs(at.bandW - at.bandFont * bandWtok) < 0.6;
+  const bandOk = narrowOk && agreeOk;
   console.log("  o bloco de codigo (3 linhas de diagrama + 1 linha comprida):");
   console.log(`    paint: ${JSON.stringify(at)}`);
   console.log(`    arrastado ate ao fim: ${JSON.stringify(end)}`);
   console.log(`    wrappers depois de re-render ${cb && cb.reW}/${cb && cb.reW2} (want 1/1) · .md pre declara ${JSON.stringify((/white-space:[^;]*/.exec(mdRule) || [''])[0])} · as caixas das tools ficam ${JSON.stringify((/white-space:[^;]*/.exec(toolRule) || [''])[0])} (want pre-wrap: texto janelado, teto vertical, pino proprio)`);
+  console.log(`    a banda do aviso: ${at.bandW}px pintados (token ${bandWtok}em x fonte da banda ${at.bandFont}px), rampa ate ${stopTok}% => SOLIDOS ${solidPx}px (${Math.round(solidFrac * 100)}% da banda); o ramp que o markMoreX usa e ${at.rampX}px (want: igual aos ${at.bandW} pintados, e solidos <= 50% e <= 8px — a geometria antiga media 27px de banda com 18.9px solidos)`);
   console.log(`    altura: caixa ${at.h}px, menos ${at.padV}px de padding+borda = conteudo ${content}px para ${at.lines} linhas de lh ${at.lh} (want <= ${Math.round(fitLimit)}: uma linha embrulhada dava ~2x); banda do aviso a ${at.bandR && at.bandR.r}px com o tope da caixa a ${at.boxR}px, altura ${at.bandR && at.bandR.h} vs ${at.boxH}`);
   await shot("codeblock", '.msg.cbprobe');
   await ev(`(() => { (window.__cb || []).forEach(e => e.remove()); window.__cb = []; return 1; })()`);
@@ -2945,8 +2970,9 @@ if (want("tables")) {
   console.log(`    o lote de 10 mensagens pintou ${nx && nx.painted} bolhas, a última visível: ${nx && nx.tail} · erros da página: ${JSON.stringify(nx && nx.perr)} · throws capturados: ${JSON.stringify(nx && nx.mdErr)} (want 0 em tudo)`);
   await shot("nested", '.msg.nxprobe');
   await ev(`(() => { (window.__nx || []).forEach(e => e.remove()); window.__nx = []; return 1; })()`);
-  console.log(`  ${ok && cbOk && nxOk ? "OK — the wrapper is the scroller, the table keeps its natural width, a code block scrolls sideways with a band that says so, and a nested block neither loses its scroller nor eats the turns after it"
-    : `PROBLEM — as tres metades separadamente: tabela ${ok} · bloco de codigo ${cbOk} · aninhado+lote ${nxOk} (todas want true)`}`);
+  console.log(`    banda estreita ${narrowOk} · css/js do ramp de acordo ${agreeOk} (want true/true)`);
+  console.log(`  ${ok && cbOk && nxOk && bandOk ? "OK — the wrapper is the scroller, the table keeps its natural width, a code block scrolls sideways with a band that says so, and a nested block neither loses its scroller nor eats the turns after it"
+    : `PROBLEM — as quatro metades separadamente: tabela ${ok} · bloco de codigo ${cbOk} · aninhado+lote ${nxOk} · banda ${bandOk} (todas want true)`}`);
 
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   await sleep(200);
@@ -7496,7 +7522,7 @@ ws.close(); chrome.kill(); server.kill(); await sleep(600);   // let chromium cl
 {
   const ran = ALL_SCENARIOS.filter((n) => want(n));
   console.log(`\nharness ran ${ran.length} scenario(s) [${ran.join(" ")}] in ${((Date.now() - T0) / 1000).toFixed(0)}s`
-    + `\n  tiers: core ~93s · one area 6–38s · all ~262s (measured 2026-11-26) — pick the cheapest the diff fits (AGENTS.md).`);
+    + `\n  tiers: core ~93s · one area 6–38s · all ~270s (measured 2026-11-27) — pick the cheapest the diff fits (AGENTS.md).`);
 }
 console.log(KEEP ? "  sandbox kept for eyeballing: " + box : "  sandbox removed (pass --keep to keep it)");
 if (!KEEP) { try { rmSync(box, { recursive: true, force: true }); } catch (e) { console.log("  (sandbox left behind:", e.code + ")"); } }

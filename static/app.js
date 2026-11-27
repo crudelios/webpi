@@ -3010,13 +3010,20 @@ function fadeRamp(w) {
   }
   return w.__ramp;
 }
-// the sideways twin: the ramp is the band's OWN width (1.8em in app.css), so the
-// CSS and markMoreX() cannot drift from each other
+// the sideways twin: the ramp is the band's OWN width — 1.2em in app.css, and the em is
+// the WRAPPER's font (the chat's 15px), not the code's 12px, so it measures ~18px. Read
+// from the CSS so the two cannot drift; --scenario tables fails if the width the page
+// paints and the ramp markMoreX() divides by move apart. A hidden band reports
+// width:auto (NaN), so the loop takes the first band that IS painted, and 18 is only the
+// fallback for the case where both are hidden — keep it near the CSS token.
 function fadeRampX(w) {
   if (w.__rampXTok !== rampTok) {
-    const el = w.querySelector('.tfade');
-    const wd = el && parseFloat(getComputedStyle(el).width);
-    w.__rampX = wd > 4 ? wd : 22;
+    let wd = NaN;
+    for (const el of w.querySelectorAll('.tfade')) {
+      const v = parseFloat(getComputedStyle(el).width);
+      if (v > 4) { wd = v; break; }
+    }
+    w.__rampX = wd > 4 ? wd : 18;
     w.__rampXTok = rampTok;
   }
   return w.__rampX;
