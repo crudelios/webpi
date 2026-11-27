@@ -5279,21 +5279,21 @@ if (want("side")) {
   const line = (n, c) => `${n} bolhas: frame ${c.avg}ms de media (pior ${c.worst}ms), ${c.total}ms por 12 passos · baseline rAF ${c.base}ms · layout forçado por passo ${c.lay.join('/')} · UM salto ${c.swap}ms`;
   console.log(`  custo de rolar a LARGURA (a janela do chat atras do sidebar): ${line(30, cost.small)}`);
   console.log(`                                                            : ${line(200, cost.big)}`);
-  // ---- where you navigated TO is where you land (asked 2026-11-26: «ao mudar de
-  // pasta, alinhar o scroll de modo ao título «Diretórios» ficar no cimo»; refined
-  // 2026-11-27: «apenas fazer scroll se a parte dos directórios não couber toda
-  // verticalmente na janela. Se couber, deixar o scroll quieto e sossegado») ----
-  // The rule is a PAIR now, and BOTH halves are asserted, in both tiers:
-  //   the directories section TALLER than the panel's window → the head lands at the edge;
-  //   the section that FITS the window                       → the scroll is not touched.
-  // and a redraw of the SAME folder (boot, every /api/status answer) must still NOT touch
-  // the scroll the reader was using. REAL folders in the sandbox, not a stubbed
-  // /api/browse — the list being scrolled is the real one. The fixtures are SIZED for the
-  // pair, from the measured geometry (row ≈36px, section without rows ≈160px, panel window
-  // 700px at 390x700 → the crossing point is 16 rows): aa_cheia lists 21 rows (~910px, it
-  // cannot fit, so it MUST align) and pasta_0 lists 5 (~340px, it fits, so the scroll must
-  // stay put). The old lesson stays: the folder that is tapped must have children, or the
-  // panel lands at the end of a short list and the guard reads the clamp instead of the app.
+  // ---- where you navigated TO is where you land. Asked 2026-11-26 («alinhar pelo título
+  // «Diretórios»), cut 2026-11-27 («só alinha se não couber toda na janela»), and RE-ANCHORED
+  // the same day on the «Diretório atual» caption, with three rules and the reason in the
+  // user's own words: «o sidebar está sempre a fazer scroll para trás e para a frente».
+  //   1. the caption is ABOVE the panel's top edge → bring it down to the edge;
+  //   2a. not above, and the new list does not fit under it → bring it to the edge;
+  //   2b. it all fits → the caption lands on the EXACT screen pixel it held before the
+  //       repaint, scrolling the panel if it has to.
+  // The fixtures are SIZED for that, from the measured geometry (a dir row ≈36px, the
+  // category without rows ≈56px, the panel window 700px at 390x700 → the crossing point is
+  // ~18 rows): `aa_cheia` lists 21 rows (~800px of category, cannot fit → must align) and
+  // the `pin_*` pair lists 13 (~520px, fits → must be pinned). REAL folders in the sandbox,
+  // never a stubbed /api/browse: the list being scrolled is the real one. The lesson that
+  // the folder being tapped has children stays too — a tap into an empty folder lands at the
+  // end of a short list and the guard reads the clamp instead of the app.
   for (let i = 0; i < 12; i++) mkdirSync(path.join(box, 'proj', 'pasta_' + i), { recursive: true });
   // EVERY pasta_i gets children, not only pasta_3: the tap step takes whichever folder
   // row is fully in the drawer's band, and a tap into an EMPTY folder lands the panel at
@@ -5313,6 +5313,28 @@ if (want("side")) {
   mkdirSync(path.join(CHEIA, 'gordo_0'), { recursive: true });
   for (let j = 0; j < 20; j++) mkdirSync(path.join(CHEIA, 'gordo_0', 'tiny_' + j), { recursive: true });
   for (let j = 1; j < 20; j++) mkdirSync(path.join(CHEIA, 'gordo_' + j), { recursive: true });
+  // Rule 2b needs a REAL layout shift above the caption to undo, or the guard is vacuous:
+  // it passes whatever the app does. The only folder-dependent thing above the «Diretório
+  // atual» caption is the SESSIONS list (loadSessions repaints it before the act runs), so
+  // the pair is identical in folder shape — 12 children each, so both lists fit — and differs
+  // only in how many sessions the folder has: `pin_from` none, `pin_to` three. pi's own file
+  // naming is reproduced here (session_dir_name in server.py) because the server, not the
+  // page, decides what the list is.
+  const PIN_FROM = path.join(box, 'proj', 'pin_from'), PIN_TO = path.join(box, 'proj', 'pin_to');
+  for (const f of [PIN_FROM, PIN_TO])
+    for (let j = 0; j < 12; j++) mkdirSync(path.join(f, 'q_' + j), { recursive: true });
+  const seedSessions = (cwd, n) => {
+    const d = path.join(box, 'sessions',
+      '--' + cwd.replace(/^[\\/]+/, '').replace(/[\\/ :]/g, '-') + '--');
+    mkdirSync(d, { recursive: true });
+    for (let i = 0; i < n; i++) writeFileSync(path.join(d, 'seed_' + i + '.jsonl'),
+      JSON.stringify({ type: 'session', id: 'seed_' + i, timestamp: '2026-11-27T10:00:00.000Z' })
+      + '\n' + JSON.stringify({ type: 'message', message: { role: 'user',
+        content: [{ type: 'text', text: 'sessao de teste ' + i }] } }) + '\n');
+  };
+  seedSessions(CHEIA, 3);   // the align half is measured where there is scroll room
+  seedSessions(PIN_TO, 3);  // the pin half: three rows appear above the caption
+  seedSessions(path.join(box, 'proj', 'pasta_0'), 3);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
   await sleep(350);
   await ev(`openSidebar(false); 1`); await sleep(300);
@@ -5324,15 +5346,27 @@ if (want("side")) {
     const cm = document.getElementById('closeMenu'), pr = document.querySelector('#grpSessionsBody .pathrow');
     const shown = cm && getComputedStyle(cm).display !== 'none';
     const clearX = !shown || !pr ? true : pr.getBoundingClientRect().top >= cm.getBoundingClientRect().bottom;
+    // the ANCHOR now is the «Diretório atual» caption, and what has to fit is the caption
+    // plus the list under it, both as PAINTED boxes (at the wide tier #dirList is capped at
+    // 26vh and owns its own bar: 20 folders paint as ~5 rows — «os 5 visíveis, não os 20»).
+    const cap = document.getElementById('dirNowHead'), dl = document.getElementById('dirList');
+    const cb = cap.getBoundingClientRect(), db = dl.getBoundingClientRect();
+    const firstRow = dl.querySelector('.entry');
+    const clearRow = !shown || !firstRow ? true
+      : firstRow.getBoundingClientRect().top >= cm.getBoundingClientRect().bottom;
     const sec = h.closest('section'); const sr = sec ? sec.getBoundingClientRect() : null;
-    return { head: Math.round(hr.top - ar.top), st: Math.round(as.scrollTop), clearX,
+    return { head: Math.round(hr.top - ar.top), st: Math.round(as.scrollTop), clearX, clearRow,
+             cap: Math.round(cb.top - ar.top), cat: Math.round(db.bottom - cb.top),
+             catFits: (db.bottom - cb.top) <= as.clientHeight,
+             ses: document.querySelectorAll('#sessionList .entry').length,
              secH: sr ? Math.round(sr.height) : null, vh: as.clientHeight,
              fits: sr ? sr.height <= as.clientHeight : null,
              gapX: shown && pr ? Math.round(pr.getBoundingClientRect().top - cm.getBoundingClientRect().bottom) : null,
              max: Math.round(as.scrollHeight - as.clientHeight), rows: rows.length, inView,
              first: rows.length ? rows[0].textContent.trim() : null }; })()`;
-  // (1) the typed door onto a folder that does NOT fit: «Ir», and the head lands at the
-  // top edge. Parked at the TOP first, so a head already at the edge proves nothing.
+  // RULE 2a, the typed door: «Ir» onto a folder whose list does NOT fit under the caption
+  // → the caption lands at the panel's top edge. Parked at the TOP first, so a caption
+  // already at the edge proves nothing (the step establishes what it measures).
   await ev(`(() => { document.getElementById('sidebar').scrollTop = 0; return 1; })()`);
   await sleep(250);
   const atTopGo = await ev(where);
@@ -5370,19 +5404,50 @@ if (want("side")) {
   }
   await sleep(1100);
   const afterTap = await ev(where);
-  console.log(`  (medição da secção «Diretórios»: caixa pintada ${afterTap.secH}px vs janela do painel ${afterTap.vh}px → cabe toda? ${afterTap.fits}; pelo «Ir» era ${atGo.secH}px, cabe? ${atGo.fits}; no topo antes do toque ${atTop.secH}px)`);
-  // (3) the SAME door, this time onto a folder that DOES fit the window: the scroll must
-  // be left alone. Parked at the top first (the alignment would move it ~350px), and the
-  // panel must still HAVE scroll room (max > 0) or the guard reads a clamp, not a choice.
-  await ev(`(() => { document.getElementById('sidebar').scrollTop = 0; return 1; })()`);
-  await sleep(250);
-  const atTopQ = await ev(where);
+  console.log(`  (a âncora é a legenda «Diretório atual»: categoria (legenda + lista) pintada ${afterTap.cat}px vs janela do painel ${afterTap.vh}px → cabe? ${afterTap.catFits}; pelo «Ir» era ${atGo.cat}px, cabe? ${atGo.catFits})`);
+  // Park helper: put the caption at a chosen pixel of the panel (the step establishes the
+  // position it measures — «write the park once» is not enough, the app owns the scroll and
+  // lands it back). Aims from the caption's own offset inside the content.
+  const parkCap = (px) => ev(`(() => { const as = document.getElementById('sidebar'),
+      c = document.getElementById('dirNowHead');
+    const off = c.getBoundingClientRect().top - as.getBoundingClientRect().top + as.scrollTop;
+    as.scrollTop = Math.min(Math.max(0, off - ${px}), as.scrollHeight - as.clientHeight);
+    return 1; })()`);
+  // RULE 1: the caption ABOVE the panel's top edge → it comes back down, even though this
+  // folder's list would FIT (that is the whole difference from rule 2b: the pin would have
+  // restored the pixel, and that pixel was off the top of the panel, so the folder list the
+  // reader just navigated to would have been left invisible).
+  await ev(`(() => { const as = document.getElementById('sidebar');
+    as.scrollTop = as.scrollTop + 300; return 1; })()`);
+  await sleep(300);
+  const atTop1 = await ev(where);
   await ev(`(async () => { const p = document.getElementById('pathInput');
-    p.value = '${box}/proj/pasta_0'; document.getElementById('goBtn').click();
+    p.value = '${path.join(CHEIA, 'gordo_7')}'; document.getElementById('goBtn').click();
     await new Promise(r => setTimeout(r, 900)); return 1; })()`);
   await sleep(300);
-  const atQuiet = await ev(where);
-  console.log(`  (cabe toda? «Ir» para pasta_0: secção ${atTopQ.secH}px antes → ${atQuiet.secH}px depois, janela ${atQuiet.vh}px → ${atQuiet.fits})`);
+  const atR1 = await ev(where);
+  console.log(`  regra 1: legenda ${atTop1.cap}px (ACIMA do topo do painel, categoria ${atTop1.cat}px cabe? ${atTop1.catFits}) → depois de navegar ${atR1.cap}px (painel a ${atR1.st} de ${atR1.max}, 1ª fileira desimpedida do ✕: ${atR1.clearRow}) — colada ao topo é inalcansável aqui: a lista nova não enche a janela, e sem contentos por baixo dela não há scroll que a suba até à borda`);
+  // RULE 2b: the caption visible, the new list FITS — the caption must land on the EXACT
+  // pixel it was on. The shift it has to undo is real: pin_to has three session rows above
+  // the caption and pin_from has none (the sessions list is the one folder-dependent thing
+  // above it). Parked shallow on purpose (st = max − 60) so the pin has room to move and the
+  // verdict is not reading a clamp.
+  await ev(`(async () => { const p = document.getElementById('pathInput');
+    p.value = '${PIN_FROM}'; document.getElementById('goBtn').click();
+    await new Promise(r => setTimeout(r, 900)); return 1; })()`);
+  await sleep(300);
+  await parkCap(200); await sleep(300);
+  const atPinA = await ev(where);
+  await ev(`(async () => { const p = document.getElementById('pathInput');
+    p.value = '${PIN_TO}'; document.getElementById('goBtn').click();
+    await new Promise(r => setTimeout(r, 900)); return 1; })()`);
+  await sleep(300);
+  const atPin1 = await ev(where);
+  // the layout shift the app had to undo, from the app's own two quantities: the caption's
+  // offset inside the content before and after (pixel + scroll). If this is ~0 the fixtures
+  // changed nothing above the caption and the pin would be proving nothing.
+  const pinShift = (atPin1.cap + atPin1.st) - (atPinA.cap + atPinA.st);
+  console.log(`  regra 2b: legenda ao píxel ${atPinA.cap}px (painel a ${atPinA.st} de ${atPinA.max}, ${atPinA.ses} sessões, categoria ${atPinA.cat}px cabe? ${atPinA.catFits}) → depois de navegar para uma pasta com ${atPin1.ses} sessões: ${atPin1.cap}px (painel a ${atPin1.st} de ${atPin1.max}); o deslocamento que a aplicação teve de desfazer foi ${Math.round(pinShift)}px`);
   await shot("side-dirs", '#sidebar');
   // the ✕ of the drawer floats over whatever the top edge holds, and the alignment
   // puts the PATH row there — so the row's own verb must land clear of the circle
@@ -5470,19 +5535,31 @@ if (want("side")) {
   // exige — por baixo do círculo o ✕ ganha sempre, e ali o toque deixaria de chegar aos
   // botões da linha (foi exatamente o que aconteceu quando a cessão de 46px saiu do CSS:
   // o toque na estrela passou a fechar a gaveta).
-  const alignOk = !!rowPt && atTopGo.st === 0 && atTopGo.head > 20
-    && atTop.head > 20 && atTop.fits === false
-    && atGo.head >= -2 && atGo.head <= 70 && atGo.clearX && atGo.fits === false
-    && afterTap.head >= -2 && afterTap.head <= 70 && afterTap.clearX && afterTap.fits === false
+  // Rule 2a, both doors: the category does not fit → the caption lands at the edge, and the
+  // landing state keeps its other half — no CONTROL parked under the drawer's ✕ (the element
+  // under the circle now is the first folder row, not the path row: that row is above the
+  // caption, so it is off the window after this alignment). The caption itself is a heading,
+  // chrome, and may ride under the circle.
+  const alignOk = !!rowPt && atTopGo.st === 0 && atTopGo.cap > 60
+    && atTop.cap > 60 && atTop.catFits === false
+    && atGo.cap >= -2 && atGo.cap <= 70 && atGo.clearRow && atGo.catFits === false
+    && afterTap.cap >= -2 && afterTap.cap <= 70 && afterTap.clearRow && afterTap.catFits === false
     && afterTap.st > atTop.st && afterTap.inView >= 3 && /\.\./.test(afterTap.first || '');
-  // the OTHER half of the pair (asked 2026-11-27): when the whole directories section fits
-  // the panel's window, the scroll is left where the reader had it. Non-vacuous by three
-  // terms: the panel HAS scroll room (max > 0, so the align COULD have moved), the head is
-  // still far below the edge (the align would have put it at 0), and it is the SAME door
-  // (the typed «Ir») that aligned the folder above. Removing the app's «cabe» early-return
-  // moves st from 0 to ~350 and this flag goes false.
-  const quietOk = atTopQ.st === 0 && atTopQ.head > 20 && atTopQ.max > 0
-    && atQuiet.fits === true && atQuiet.st === 0 && atQuiet.head > 20 && atQuiet.max > 0;
+  // Rule 1: it was above the edge, and the new list WOULD have fitted (so a pin-only app
+  // leaves it invisible) — it comes back to the edge anyway.
+  const rule1Ok = atTop1.cap < -20 && atTop1.st > 0 && atTop1.inView >= 1
+    && atR1.cap >= 0 && atR1.clearRow && atR1.catFits === true
+    // the pixel was deliberately NOT preserved (rule 1 outranks the pin): a pin would have
+    // aimed at a caption already off the top of the panel and left it there
+    && (atR1.cap - atTop1.cap) > 50;
+  const pinNote_r1 = `estava a ${atTop1.cap}px do topo (fora; a lista cabia: ${atR1.catFits}) → voltou para ${atR1.cap}px, painel a ${atR1.st} de ${atR1.max}px`;
+  // Rule 2b: the pixel is held, exactly. Non-vacuous because three session rows appeared
+  // above the caption (ses 0 → 3) and the shift they caused is printed and required ≥ 20px;
+  // without the app's compensation the caption would sit ~pinShift px away from where it was.
+  const pinOk = atPinA.cap >= 40 && atPinA.cap <= atPinA.vh - 40 && atPinA.catFits === true
+    && atPinA.ses === 0 && atPin1.ses === 3 && atPin1.catFits === true
+    && Math.abs(atPin1.cap - atPinA.cap) <= 1 && Math.abs(pinShift) >= 20;
+  const pinNote = `${atPinA.cap}px → ${atPin1.cap}px (deslocamento real ${Math.round(pinShift)}px, want |diff| <= 1)`;
   // the mirror: browse() of the SAME folder (a redraw, no user navigation) leaves the
   // scroll exactly where the reader left it
   const parked = Math.min(60, afterTap.max);
@@ -5492,9 +5569,10 @@ if (want("side")) {
   await sleep(500);
   const redrawn = await ev(where);
   const redrawOk = redrawn.st === parked && parked !== afterTap.st;
-  console.log(`  navegar para uma pasta que NAO cabe na janela do painel (secção ${atGo.secH}px > ${atGo.vh}px): o título «Diretórios» no topo do painel — pelo «Ir» de ${atTopGo.head}px para ${atGo.head}px;`);
-  console.log(`                         toque em ${JSON.stringify(rowPt && rowPt.name)}: antes ${atTop.head}px abaixo do topo (painel a ${atTop.st}), depois ${afterTap.head}px (painel a ${afterTap.st} de ${afterTap.max}, ${afterTap.inView}/${afterTap.rows} linhas à vista, primeira ${JSON.stringify(afterTap.first)})`);
-  console.log(`  navegar para uma pasta que COUBE (secção ${atQuiet.secH}px <= ${atQuiet.vh}px): o scroll fica quieto — painel ${atTopQ.st}px → ${atQuiet.st}px (máximo ${atQuiet.max}px, havia para onde ir), título a ${atQuiet.head}px abaixo do topo`);
+  console.log(`  navegar para uma pasta cuja lista NÃO cabe sob a legenda (regra 2a): a legenda «Diretório atual» de ${atTopGo.cap}px para ${atGo.cap}px abaixo do topo do painel (categoria ${atGo.cat}px vs janela ${atGo.vh}px);`);
+  console.log(`                         toque em ${JSON.stringify(rowPt && rowPt.name)}: antes ${atTop.cap}px (painel a ${atTop.st}), depois ${afterTap.cap}px (painel a ${afterTap.st} de ${afterTap.max}, ${afterTap.inView}/${afterTap.rows} linhas à vista, primeira ${JSON.stringify(afterTap.first)}, 1ª fileira desimpedida do ✕: ${afterTap.clearRow})`);
+  console.log(`  navegar com a legenda ACIMA do topo (regra 1): ${pinNote_r1}`);
+  console.log(`  navegar com tudo a caber (regra 2b, a âncora não se mexe): ${pinNote}`);
   console.log(`  linha do caminho crua (row / input / botao / aside): ${JSON.stringify(dbg)}`);
   console.log(`  linha do caminho e ✕: botao acaba em ${collide.goR}, ✕ (display ${collide.disp}, ${collide.w}px) começa em ${collide.xl}; padding-right da linha ${collide.pad} (want 0px — a linha enche o section: fim ${dbg.row[1]} vs sec ${dbg.sec[1]}−12 = ${dbg.sec[1] - 12})`);
   console.log(`  o que está por baixo do ✕ (fixed) conforme o scroll do painel:`);
@@ -5504,35 +5582,52 @@ if (want("side")) {
   console.log(`  (${underRowStates} das ${(underX.out || []).length} posições põem a linha do caminho debaixo do ✕ — e era só para isso que a cessão de 46px existia)`);
   console.log(`  prioridade do ✕: pilha com o ✕ em primeiro nas 3 posições ${stackOk}; ${pressNote} (want fechou=true, navegou=false) → pressOk=${pressOk}; linha à largura total do section: ${fillOk}`);
   console.log(`  redesenhar A MESMA pasta: painel deixado em ${parked}px → ${redrawn.st}px (want igual e parked ≠ ${afterTap.st}; boot e /api/status chamam browse() sem navegação do utilizador)`);
-  // the SAME pair in the other tier, and this is exactly the case the user named
-  // (2026-11-27): «em desktop a lista fica com uma scrollbar autónoma, por isso o que se
-  // considera não é nº de directórios × altura da linha, mas a altura em pixeis do div —
-  // se só forem visíveis 5 mas existirem 20, a altura deve reflectir os 5 visíveis». The
-  // SAME folder aa_cheia (20 children) is 912px tall on the phone and ~400px here, because
-  // #dirList is capped at 26vh and scrolls on its own: getBoundingClientRect() gives the
-  // painted box, so the section FITS and the scroll must stay exactly where it was.
+  // The SAME three rules in the other tier, and this is the case the user named (2026-11-27):
+  // «em desktop a lista fica com uma scrollbar autónoma, por isso o que se considera não é
+  // nº de directórios × altura da linha, mas a altura em pixeis do div — se só forem visíveis
+  // 5 mas existirem 20, a altura deve reflectir os 5 visíveis, não os 20». At the wide tier
+  // #dirList is capped at 26vh and owns its own bar, so aa_cheia — 20 children, 800px of
+  // category on the phone, where rule 2a aligns it — paints ~250px here: it FITS, so the
+  // caption must be pinned on its pixel instead. Rules 1 and 2a are unreachable at this tier
+  // by geometry (the panel's whole scroll is shorter than the caption's offset, printed
+  // below): the print says so instead of pretending a guard ran.
   await ev(`closeSidebar(false); 1`);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   await sleep(400);
-  await ev(`(() => { document.getElementById('sidebar').scrollTop = 0; return 1; })()`);
-  await sleep(250);
-  const atTopW = await ev(where);
+  await ev(`(async () => { const p = document.getElementById('pathInput');
+    p.value = '${PIN_FROM}'; document.getElementById('goBtn').click();
+    await new Promise(r => setTimeout(r, 900)); return 1; })()`);
+  await sleep(300);
+  await parkCap(200); await sleep(300);
+  const atPinW = await ev(where);
   await ev(`(async () => { const p = document.getElementById('pathInput');
     p.value = '${CHEIA}'; document.getElementById('goBtn').click();
     await new Promise(r => setTimeout(r, 900)); return 1; })()`);
   await sleep(400);
-  const atGoW = await ev(where);
-  const wideQuietOk = atTopW.st === 0 && atTopW.head > 20
-    && atGoW.fits === true && atGoW.st === atTopW.st && atGoW.head > 20 && atGoW.max > 0;
-  console.log(`  a largo (1200px), a MESMA pasta de 20 filhos: ${atGoW.rows} fileiras mas a lista tem barra própria (26vh) →`
+  const atPinW1 = await ev(where);
+  const pinShiftW = (atPinW1.cap + atPinW1.st) - (atPinW.cap + atPinW.st);
+  const widePinOk = atPinW.cap >= 40 && atPinW.cap <= atPinW.vh - 40 && atPinW.catFits === true
+    && atPinW.ses === 0 && atPinW1.ses === 3
+    && atPinW1.catFits === true && atPinW1.rows >= 20
+    && Math.abs(atPinW1.cap - atPinW.cap) <= 1 && Math.abs(pinShiftW) >= 20;
+  // «regra 1 é inalcansável aqui»: o painel inteiro não tem scroll que chegue para subir a
+  // legenda acima do topo (max < offset da legenda), e a categoria nunca é maior que a janela
+  const reachW = atPinW1.max < (atPinW1.cap + atPinW1.st) && atPinW1.cat <= atPinW1.vh;
+  console.log(`  a largo (1200px), a MESMA pasta de 20 filhos: ${atPinW1.rows} fileiras mas a lista tem barra própria (26vh) →`
   );
-  console.log(`                    secção pintada ${atGoW.secH}px vs janela ${atGoW.vh}px → cabe? ${atGoW.fits} → scroll quieto ${atTopW.st}px → ${atGoW.st}px (máx ${atGoW.max}px), título a ${atGoW.head}px abaixo do topo; ${atGoW.inView}/${atGoW.rows} linhas à vista`);
+  console.log(`                    categoria pintada ${atPinW1.cat}px vs janela ${atPinW1.vh}px → cabe? ${atPinW1.catFits} → a legenda é PINADA: ${atPinW.cap}px → ${atPinW1.cap}px (deslocamento ${Math.round(pinShiftW)}px, ${atPinW.ses}→${atPinW1.ses} sessões)`);
+  console.log(`                    regras 1/2a fora de alcance neste nível (scroll máximo ${atPinW1.max}px < offset da legenda ${(atPinW1.cap + atPinW1.st)}px; categoria ${atPinW1.cat}px <= ${atPinW1.vh}px): ${reachW}`);
   rmSync(path.join(box, 'proj', 'pasta_3'), { recursive: true, force: true });
   rmSync(CHEIA, { recursive: true, force: true });
+  for (const d of [PIN_FROM, PIN_TO, path.join(box, 'proj', 'pasta_0')]) {
+    rmSync(d, { recursive: true, force: true });
+    rmSync(path.join(box, 'sessions',
+      '--' + d.replace(/^[\\/]+/, '').replace(/[\\/ :]/g, '-') + '--'), { recursive: true, force: true });
+  }
   for (let i = 0; i < 12; i++) rmSync(path.join(box, 'proj', 'pasta_' + i), { recursive: true, force: true });
   await ev(`closeSidebar(false); 1`); await sleep(250);
-  console.log("  flags      : " + Object.entries({ wideTier: s0.wide, defaultOpen, pressLanded, collapsed, remembered, langOk, backOk, awayNoHide, drawerOk, cssDoor, crossedBack, rollOutOk, rollInOk, onceOk, alignOk, quietOk, redrawOk, stackOk, pressOk, fillOk, wideQuietOk }).map(([k, v]) => k + '=' + v).join(' '));
-  console.log(`  ${collapsed && remembered && langOk && backOk && awayNoHide && drawerOk && cssDoor && crossedBack && s0.wide && defaultOpen && pressLanded && rollOutOk && rollInOk && onceOk && alignOk && quietOk && redrawOk && stackOk && pressOk && fillOk && wideQuietOk ? "OK — one sidebar button, two tiers: the wide window collapses the panel WITH A ROLL (the panel slides, the chat re-lays out once per direction and takes its FINAL width at the START of either roll, remembered, plate extents re-measured, the composer follows), the button always names the verb it will do, and the phone keeps its drawer, and a folder change lines the directory panel up ONLY when its section is taller than the panel's window (painted box, not rows x row-height: the wide tier's 26vh list fits, so it stays put) while a redraw of the same folder leaves the scroll alone" : "PROBLEM — see the flags above"}`);
+  console.log("  flags      : " + Object.entries({ wideTier: s0.wide, defaultOpen, pressLanded, collapsed, remembered, langOk, backOk, awayNoHide, drawerOk, cssDoor, crossedBack, rollOutOk, rollInOk, onceOk, alignOk, rule1Ok, pinOk, redrawOk, stackOk, pressOk, fillOk, widePinOk, reachW }).map(([k, v]) => k + '=' + v).join(' '));
+  console.log(`  ${collapsed && remembered && langOk && backOk && awayNoHide && drawerOk && cssDoor && crossedBack && s0.wide && defaultOpen && pressLanded && rollOutOk && rollInOk && onceOk && alignOk && rule1Ok && pinOk && redrawOk && stackOk && pressOk && fillOk && widePinOk && reachW ? "OK — one sidebar button, two tiers: the wide window collapses the panel WITH A ROLL (the panel slides, the chat re-lays out once per direction and takes its FINAL width at the START of either roll, remembered, plate extents re-measured, the composer follows), the button always names the verb it will do, and the phone keeps its drawer, and a folder change lands on the «Diretório atual» caption: back to the top edge when it is above it, to the top edge when the new list does not fit under it, and otherwise PINED to the exact screen pixel it had (the painted box decides «fits», not rows x row-height, so the wide tier pins a 20-folder list too) while a redraw of the same folder leaves the scroll alone" : "PROBLEM — see the flags above"}`);
 }
 
 if (want("groups")) {

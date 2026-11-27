@@ -869,6 +869,17 @@ function fadeBand(which) {
 async function browse(path, fromUser) {
   const d = await api('/api/browse' + (path ? '?path=' + encodeURIComponent(path) : ''));
   if (d.error) return flash(friendlyBrowseError(d.error));
+  // The anchor the landing rules hang on: the «Diretório atual» caption's pixel on screen,
+  // measured against the panel's top edge (so the header's own height never leaks into it).
+  // Captured BEFORE anything is repainted, because loadSessions() repaints the sessions list
+  // that sits ABOVE the section, and how far that moved the caption is only knowable against
+  // this number (asked 2026-11-27: «certifica-te que a categoria "diretório atual" fica
+  // exactamente ao mesmo píxel do ecrã, nem que para isso tenhas que fazer scroll à
+  // janela»). It is the pixel, not the offset inside the content: the rule is literally «the
+  // same pixel», so a scroll the reader made during the ~50 ms of the request is folded back
+  // too — the window for that is shorter than one flick, and the caption not moving is the
+  // whole point.
+  const anchor = fromUser ? dirNowPixel() : null;
   currentDir = d.path;
   $('pathInput').value = d.path;
   saveState({ dir: d.path });
@@ -877,9 +888,10 @@ async function browse(path, fromUser) {
   if (d.parent) list.appendChild(dirEntry('..', d.parent));
   for (const e of d.dirs) list.appendChild(dirEntry(e.name, e.path));
   // AWAITED, and the alignment comes after: the sessions list sits ABOVE the
-  // directory section, so repainting it moves the head we are lining up with.
+  // directory section, so repainting it moves the caption we anchor on — and only after
+  // the new folder is painted do we know how tall the new list is.
   await loadSessions(d.path);
-  if (fromUser) revealDirPanel();
+  if (fromUser) revealDirPanel(anchor);
   // the star and the favourite rows both answer to «where are we now»
   updateFavBtn(); markFavActive();
 }
@@ -895,45 +907,62 @@ function friendlyBrowseError(err) {
   console.log('browse refused by the server: ' + err);
   return T(key);
 }
-// line the directory panel up with the top edge of the panel (its own scroller is
-// the aside, in both tiers: on the phone the drawer IS the aside).
-// It lines up ONLY when there is something to gain from it: the whole directories
-// section is taller than the panel's own window (asked 2026-11-27: «apenas fazer scroll
-// se a parte dos directórios não couber toda verticalmente na janela. Se couber, deixar
-// o scroll quieto e sossegado»). Aligning a section that fits in the window only moves
-// the reader's scroll for a fact they could already read without scrolling.
-function revealDirPanel() {
-  const head = $('dirsHead'), sc = $('sidebar');
-  if (!head || !sc) return;
-  const box = head.getBoundingClientRect();
-  if (box.height === 0) return;          // the group is shut: nothing to line up
-  // The height that counts is the section's PAINTED box, never «rows × row height»:
-  // at the wide tier #dirList is capped at 26vh and owns its own scrollbar, so 20
-  // folders paint as ~5 rows and the section fits (the user's own example, 2026-11-27:
-  // «se apenas forem visíveis 5 directórios mas existirem 20, a altura deve reflectir os
-  // 5 visíveis»). getBoundingClientRect() IS that number — a capped list's box is its
-  // visible height, not its scrollHeight. And it is read here, after browse() has
-  // painted the new folder and awaited loadSessions, because only then is it known.
-  const sec = head.closest('section') || head;
-  const secBox = sec.getBoundingClientRect();
-  if (secBox.height && secBox.height <= sc.clientHeight) return;   // it all fits: hands off the scroll
-  sc.scrollTop += box.top - sc.getBoundingClientRect().top;
-  // The drawer's ✕ rides over the panel's TOP edge, and its press beats anything under it
-  // (that is the user's rule since 2026-11-27, not a reservation of width: see app.css).
-  // So the landing state must not put a control under the circle: aligning the caption with
-  // the edge left the PATH ROW immediately under it, and tapping the star closed the drawer
-  // instead of starring (measured: the row at y 24..63, the fixed ✕ at 12..50; the star at
-  // x 283..319, the ✕ at 280..318 — the ✕ on top). The nudge is one comparison against the
-  // ✕'s own bottom and only ever moves DOWN, so the caption stays readable at the edge and
-  // the row starts below the circle. At the wide tier the ✕ is display:none: no nudge.
-  const x = $('closeMenu'), row = document.querySelector('.pathrow');
-  if (x && row && getComputedStyle(x).display !== 'none') {
-    // DOWN means LESS scroll (the head ends up below the edge, with its own section's
-    // padding above it) — and never below 0, which would un-scroll the panel out of the
-    // directories section altogether.
-    const need = x.getBoundingClientRect().bottom + 6 - row.getBoundingClientRect().top;
-    if (need > 0) sc.scrollTop = Math.max(0, sc.scrollTop - need);
+// The landing rules, anchored on the «Diretório atual» caption (asked 2026-11-27, in place
+// of the 2026-11-26 «line the panel up by its «Diretórios» head»: «vamos alinhar pelo
+// diretório atual… o sidebar está sempre a fazer scroll para trás e para a frente»). Three
+// rules, in this order, all measured AFTER the new folder is painted (only then is its
+// height known) and against the panel's own window — the aside, in both tiers:
+//   1. the caption is ABOVE the panel's top edge → bring it down to the edge;
+//   2a. not above, and the new list does not fit under it → bring it to the edge;
+//   2b. it all fits → the caption lands on the EXACT screen pixel it held before the
+//       repaint, even if that means scrolling: the repaint above it (the sessions list of
+//       the new folder) is what made the panel jump between two navigations.
+// The screen pixel is captured in browse() (dirNowPixel) and is restored by putting the
+// caption's content offset at `offset - anchor`; the browser's own clamp makes a state with
+// no room land «as high as the panel can go», which the guard prints instead of pretending.
+function dirNowPixel() {
+  const cap = $('dirNowHead'), sc = $('sidebar');
+  if (!cap || !sc) return null;
+  const b = cap.getBoundingClientRect();
+  if (b.height === 0) return null;      // the group is shut: nothing to anchor on
+  return b.top - sc.getBoundingClientRect().top;
+}
+function revealDirPanel(anchor) {
+  const cap = $('dirNowHead'), sc = $('sidebar'), list = $('dirList');
+  if (!cap || !sc || !list) return;
+  const edge = sc.getBoundingClientRect().top;
+  const top = () => cap.getBoundingClientRect().top - edge;
+  if (cap.getBoundingClientRect().height === 0) return;   // the group is shut: nothing to anchor on
+  // What has to fit: the caption plus the list under it, both as PAINTED boxes. At the wide
+  // tier #dirList is capped at 26vh and owns its own scrollbar, so its painted box is the
+  // number that counts — 20 folders paint as ~5 rows («a altura deve reflectir os 5
+  // visíveis, não os 20», 2026-11-27). Never rows × row height, never the list's
+  // scrollHeight: either would make the wide tier align on every navigation.
+  const cat = list.getBoundingClientRect().bottom - (top() + edge);
+  if (top() < 0 || cat > sc.clientHeight) {
+    // rules 1 and 2a: «alinha o topo da página por ela»
+    sc.scrollTop += top();
+    // The drawer's ✕ rides over the panel's TOP edge and its press beats anything under it
+    // (the user's rule of 2026-11-27: priority is stacking order, not a reservation of
+    // width), so the landing state must not park a CONTROL under the circle. What sits under
+    // it after this alignment is no longer the path row — that row is above the caption now,
+    // off the window — it is the FIRST FOLDER ROW, the very thing the reader is about to
+    // tap. The caption is a heading (chrome, never a press target), so it may ride under the
+    // circle. Only ever moves DOWN (less scroll), never below 0.
+    const x = $('closeMenu'), first = list.querySelector('.entry');
+    if (x && first && getComputedStyle(x).display !== 'none') {
+      const need = x.getBoundingClientRect().bottom + 6 - first.getBoundingClientRect().top;
+      if (need > 0) sc.scrollTop = Math.max(0, sc.scrollTop - need);
+    }
+    return;
   }
+  // rule 2b: everything fits under the caption, so nothing is gained by moving the reader —
+  // but the sessions list ABOVE the section just changed height with the folder, and that
+  // is the jitter being complained about. Put the pixel back.
+  if (typeof anchor !== 'number') return;
+  const off = top() + sc.scrollTop;              // the caption's offset inside the content
+  const want = off - anchor;                     // the scroll that lands it on that pixel
+  if (Math.abs(want - sc.scrollTop) > 0.5) sc.scrollTop = want;
 }
 function dirEntry(name, path) {
   const el = document.createElement('div');
