@@ -5152,3 +5152,117 @@ Passou a ler **caixa pintada** (`display` + largura do rect) e ganhou o par que 
 e os termos de um cenário; `side`+`favs` verdes em 56 s). Nota de método, outra vez: a queixa
 veio do **olho do utilizador**, e o harness tinha acabado de dar verde naquilo — quando uma
 bandeira lê um atributo em vez da caixa pintada, o verde não quer dizer «está no ecrã».
+
+
+---
+
+## 2026-11-29 · A coluna de prosa deixou de ser mais larga que a janela onde se le
+
+Queixa do telefone, meses depois da sessão que pôs as tabelas a fazer *scroll*: «uma coluna
+com prosa comprida fica difícil de ler». Tinha razão, e o *scroll* de 2026-11-26 não era a
+resposta a esta queixa — resolvia o aperto, mas com `width: max-content` uma célula de prosa
+passa a **uma linha**, e a coluna passa a ser mais larga que o ecrã: **ler a coluna era o
+*scroll* horizontal**.
+
+**A proposta foi do utilizador** («cada uma das colunas ter largura máxima igual à bolha de
+chat sem *padding*?»). As medidas abaixo são de um *probe* temporário, quatro variantes na
+mesma página, num `git archive HEAD` desmontado em `/tmp/webpi_probe` (a árvore de trabalho
+não foi tocada durante a decisão; o *patch* ficou em `/tmp/prose_col_probe.patch`). Janela de
+390px, bolha com *wrapper* de 313px.
+
+| variante | colunas | tabela | sobra ao lado |
+|---|---|---|---|
+| A — HEAD (`max-content`) | 65 / **1140** / **711** | 1917×85 | **1604px** |
+| B — `max-width: var(--cellmax)` no `th`/`td` | 65 / 313 / 313 | 692×198 | **379px** |
+| C — o mesmo num `<div>` dentro da célula | 65 / **332** / **332** | 730×179 | 417px |
+| F — `max-width: 100%` na célula | 65 / 877 / 806 | 1749×85 | 1436px — **não faz nada** |
+
+**Estava errado no que disse ao utilizador antes de medir**: tinha afirmado que o
+*auto table layout* ignora `max-width` numa célula e que era preciso um `<div>` dentro dela.
+No Chromium **não** ignora: a variante B capa a coluna, e como a app inteira é
+`box-sizing: border-box`, a capa fica na **border box** — a célula mede exatamente a janela
+(313). O `<div>` (C) capa o *conteúdo* e deixa a célula em **332, 19px para além da janela**,
+e ainda pedia uma passagem pelo DOM. Fica B. F foi a tentativa de CSS pura: um valor
+percentual numa célula resolve contra a tabela, que é `max-content`, e não faz nada.
+
+**O partir das palavras não vem da tabela, vem da bolha:** `.msg { … overflow-wrap: anywhere }`
+(app.css, linha ~422) já estava lá, e foi ele que partiu o token de 75 caracteres
+(`…apalav` / `raou…`) e a path (`ferram` / `entas` / `ar`). As duas saídas que testei:
+
+| | o que faz | medido |
+|---|---|---|
+| isentar do limite uma célula **toda-**`code` | a coluna de `code` fica à largura natural, **uma linha**, nunca partida | coluna 735px, `nlRange` 1, tinta 1128 ≤ borda da vizinha 1138 — **0px de sobreposição** |
+| manter a capa e calar o corte (`overflow-wrap: normal`) | a palavra não se parte, mas a **tinta sai da célula e pinta por cima da coluna seguinte** | `overPaint true`, **407px** de tinta sobre a vizinha — rejeitado |
+
+**As duas decisões do utilizador, escritas tal e qual:** «o que não for code quebra e só
+isentar se todo o conteúdo for code». Por isso a isenção **não pode ser um selector**: numa
+célula de «texto `code`», o `<code>` é o único filho **elemento**, e `:only-child` isentaria
+uma célula que é quase prosa. `markCodeCells()` decide no DOM (um nó de texto com palavras
+desqualifica) e marca `.fullcode`.
+
+**A anatomia passou a ser a dos blocos de código**: `.mdbox` (o anfitrião dos marcadores,
+`position: relative`) → `.mdscroll` (o *scroller*) → `table`, com os dois `.tfade` irmãos. Tinha
+de ser assim: o aviso é um *overlay irmão* e aqui o *scroller* é a caixa que corre, por isso não
+pode ser também a caixa a que as bandas se pregam. O token é o **mesmo `1.2em`** do código de
+propósito (`fadeRampX()` divide pela largura pintada da banda — mexer na rampa mexe nos dois,
+como o rodapé do harness já avisava). Ao pé de cada `--fade` passou a existir `--fade0`, o seu
+gémeo transparente: um gradiente que termine em `transparent` interpola pelo preto e lê-se
+como uma tira mais escura. O *shot* confirma o corte dissolvido: `…wrapTables an|`, `…proprio|o`.
+
+**O número do limite é a caixa pintada do próprio *scroller*** — escrito pelo `markMoreX` a
+partir do `clientWidth` dele, que é o *read* que a banda já fazia (zero layout extra), e a porta
+de re-medição já existia: o `ResizeObserver` sobre `#chat` com o `mdBoxW`, que é o que volta a
+marcar as bandas quando a *sidebar* colapsa. Escrever no `wrapTables()` em vez disso leria
+`clientWidth == 0` (a bolha ainda não está no documento) e caparia tudo a zero — o `var(--cellmax, none)`
+é o *fail-open* que torna isso inofensivo, e o microtask é o mesmo do `wrapPres`.
+Consequência medida: uma tabela que o *markdown* aninha debaixo de um item de lista tem janela
+própria (**292**, não 313) e é capada por ela — um número por bolha erraria essa.
+
+**Sonda: o `tables` ganhou uma quinta metade** (capOk · brkOk · codeOk · mixedOk · markOk ·
+roomOk · banda · banda-estreita · sem-empilhar · o cap da aninhada). As bandeiras são pares:
+`capOk` exige «cabe na janela **e** embrulhou (≥3 linhas)», `codeOk` exige «não é capa **e** é
+uma linha **e** a tinta não toca na vizinha». Os `lines` contam **topos de linha únicos** dos
+rects de um Range sobre o conteúdo da célula — contar alturas de célula media 4 linhas em todas
+as células de uma linha em que só uma tinha prosa de 4 linhas, e contar *topos* punha uma path
+de uma linha a dizer «2» porque o `<code>` tem padding e começa 2px mais alto (o centro é que
+é o mesmo).
+
+**As mutações, todas com bandeira nomeada:**
+
+| mutação (a regra da app retirada/estragada) | vermelho |
+|---|---|
+| tirar `max-width: var(--cellmax, none)` | `cap false · parte-se false · mista não isenta false` — e o *print* mostrou a dor antiga: prosa **929px, 1 linha** |
+| apagar a escrita do `--cellmax` no `markMoreX` | `aninhado+lote false` (cap 0px numa janela de 292) · `cap false` · `sem-empilhar false` |
+| `markCodeCells` a marcar «tem um `code`» (o atalho que o CSS daria) | `marcas false` (3 em vez de 2) · `cap false` (prosa 464px) · `mista não isenta false` (`full=true`) |
+| `closest('.prebox')` sem o `.mdbox` | `banda false` (as bandas nunca se acendem, `--fader` por escrever) · `sem-empilhar false` |
+
+**O custo da passagem extra, medido em sessão real** (`tools/realhistory.mjs 8730`, 150
+mensagens / 0,84MB): 153 bolhas pintadas, **2** tabelas com *scroller*, 0 aninhadas,
+**0 exceções**. Não há número a esconder: a passagem é O(células) sem uma única leitura de
+*layout*, e duas tabelas não são um problema; quem um dia meter 200 tabelas nuns redos
+mede primeiro.
+
+**Um passo que a primeira versão não tinha, e que a mutação obrigou a existir:** o cap é
+escrito pela porta que volta a marcar as bandas quando a largura do `#chat` muda (o colapsar da
+*sidebar* não é um *resize* da janela). Fui ver se o cap **acompanhava** essa porta: com a
+página em 1200px, `cap 661px = scroller 661px`, a prosa outra vez em 2 linhas, o marcador aceso.
+Sem o `.mdbox > .mdscroll` nessa porta, o *print* mostra o defeito que a regra teria: **cap
+313px com o scroller em 661** — a coluna ficava 348px mais estreita do que a janela dela, e a
+banda ficava com o `room` velho. bandeira: `cap na janela larga` (no *print* das bandeiras).
+
+Detalhe do passo, que quase me enganou: media a linha errada porque `tr:nth-child(2)` no marked
+é a **segunda linha do corpo** (o cabeçalho vai num `<thead>`), por isso estava a medir a célula
+mista e a concluir «a prosa cabe numa linha a 661px». Conta por índice na lista das `<tr>`.
+
+**Custos re-medidos:** `tables` 9→**10 s** (duas corridas, com o passo novo incluído),
+`all` 305→**307 s**, 28/28 verde salvo um. O gesto das tabelas foi re-aferido na hora:
+`tables+drawer` 21 s, o *scroller* continua a levar o dedo (617px de 762) e no fim dele o
+*swipe* ganha.
+
+**O vermelho que não é meu, dito em voz alta:** no `all`, o `nav` foi vermelho num termo
+(`untouched`: `scrollTop 6144→6114` ao abrir a lista no telemóvel) e sozinha a mesma corrida foi
+vermelho noutro (`hoverWashOk`, a amostra do canto lê **64** em vez de <18 — o cue a chegar ao
+canto redondo do *popup*). Corri o `nav` **sozinho numa árvore limpa de `git archive HEAD~1`**
+(nenhuma da minha diff nela): `hoverWashOk=false`, mesma amostra 64, `untouched` verde. É
+pré-existente e do *popup*, não das tabelas; passei à frente, mas ficou na lista dos cenários
+sensíveis ao *run* carregado no `AGENTS.md`, para a próxima diff não ser acusada disto.

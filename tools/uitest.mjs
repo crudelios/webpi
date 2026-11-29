@@ -3075,6 +3075,28 @@ if (want("tables")) {
                    docX: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
     window.__cp = [e];
     return { found: true, at, end, re, page }; })()`, true);
+  // A janela muda com o *collapse* da *sidebar* (não é um resize da janela): a porta que
+  // volta a marcar as bandas dos blocos de código é a mesma que volta a escrever o cap, por
+  // isso o cap tem de bater a nova largura — um número por bolha ou escrito uma única vez
+  // ficaria certo no telemóvel e errado ao lado.
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(450);
+  const wide = await ev(`(() => { const e = (window.__cp || [])[0]; if (!e) return { gone: true };
+    const sc = e.querySelector('.mdscroll'), box = e.querySelector('.mdbox'), t = sc.querySelector('table');
+    // o indice, nao «tr:nth-child(2)»: o marked poe o cabecalho num <thead> e as linhas num
+    // <tbody>, por isso «segundo filho» e a segunda linha do CORPO — a medição abaixo é a
+    // primeira linha do corpo (a de prosa), e com o seletor errado media a linha mista.
+    const row = t.querySelectorAll('tr')[1].children[1];
+    const rg = document.createRange(); rg.selectNodeContents(row);
+    const rs = Array.from(rg.getClientRects()).filter((q) => q.width > 1 && q.height > 1);
+    return { capW: Math.round(parseFloat(sc.style.getPropertyValue('--cellmax') || '0')),
+             wrapW: Math.round(sc.clientWidth), lines: new Set(rs.map((q) => Math.round((q.top + q.height / 2) / 4))).size,
+             rects: rs.length, wide: rs.map((q) => Math.round(q.width)),
+             cellW: Math.round(row.getBoundingClientRect().width),
+             txt: (row.textContent || '').slice(0, 30),
+             mr: box.classList.contains('moreright') }; })()`);
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+  await sleep(350);
   const cssTxt2 = readFileSync(path.join(ROOT, "static", "app.css"), "utf8");
   // as duas regras da banda das tabelas, lidas do ficheiro (o par css/js nao pode derivar)
   const tBandRule = (/\.md \.mdbox > \.tfade \{([^}]*)\}/.exec(cssTxt2) || [, ''])[1];
@@ -3103,8 +3125,10 @@ if (want("tables")) {
   const tSolidOk = isFinite(tStop) && tStop >= 50 && (100 - tStop) / 100 <= 0.5
     && A.bandW * (100 - tStop) / 100 <= 8;
   const tStackOk = RE.boxes === 1 && RE.scrolls === 1 && Math.abs(RE.capAgain - RE.wrapAgain) <= 1 && RE.mr;
+  const capWideOk = wide.capW > 400 && Math.abs(wide.capW - wide.wrapW) <= 1 && wide.mr
+    && wide.lines >= 2 && wide.cellW <= wide.capW + 1;
   const capAll = capOk && brkOk && codeOk && mixedOk && markOk && roomOk && tBandOk && tSolidOk
-    && tStackOk && ((cp || {}).page || {}).chatX <= 0 && ((cp || {}).page || {}).docX <= 0;
+    && capWideOk && tStackOk && ((cp || {}).page || {}).chatX <= 0 && ((cp || {}).page || {}).docX <= 0;
   console.log("  a coluna de prosa e a janela (o cap, as celulas de code e a banda da tabela):");
   console.log(`    ${JSON.stringify(A)}`);
   console.log(`    arrastado ate ao fim: ${JSON.stringify(E2)}`);
@@ -3112,7 +3136,8 @@ if (want("tables")) {
   console.log(`    banda da tabela: ${A.bandW}px pintados (token ${tBandW}em x fonte da caixa ${A.bandFont}px), rampa ate ${tStop}% => solidos ${Math.round(A.bandW * (100 - (tStop || 0)) / 100 * 10) / 10}px; o ramp do markMoreX e ${A.rampX}px; fundo ${JSON.stringify(A.fadeBg)}`);
   console.log(`    janelas: scroller ${A.wrapW}px · cap escrito ${A.capW}px · sobra ${A.room}px alcancado ${A.reached}px · tabela ${A.tableW}x${A.tableH} (antes da regra media 1917x85 e sobra 1604px)`);
   console.log(`    colunas: prosa ${c1.w}px/${c1.lines}ln · token ${cTok.w}px/${cTok.lines}ln (partiu-se) · code ${cCode.w}px/${cCode.lines}ln (isenta, tinta ${cCode.inkR} <= vizinha ${cTok.left}) · mista ${cMix.w}px/${cMix.lines}ln full=${cMix.full}`);
-  console.log(`    bandeiras: cap ${capOk} · parte-se ${brkOk} · code isenta ${codeOk} · mista nao isenta ${mixedOk} · marcas ${markOk} · sobra alcancada ${roomOk} · banda ${tBandOk} · banda estreita ${tSolidOk} · sem empilhar ${tStackOk} · pagina ao lado ${JSON.stringify((cp || {}).page)}`);
+  console.log(`    janela larga (1200, o resize da sidebar é esta porta): cap ${wide.capW}px = scroller ${wide.wrapW}px · prosa ${wide.cellW}px em ${wide.lines} linhas (${wide.rects} rects ${JSON.stringify(wide.wide)}) · marcador aceso ${wide.mr} · ${JSON.stringify(wide.txt)}`);
+  console.log(`    bandeiras: cap ${capOk} · parte-se ${brkOk} · code isenta ${codeOk} · mista nao isenta ${mixedOk} · marcas ${markOk} · sobra alcancada ${roomOk} · banda ${tBandOk} · banda estreita ${tSolidOk} · cap na janela larga ${capWideOk} · sem empilhar ${tStackOk} · pagina ao lado ${JSON.stringify((cp || {}).page)}`);
   await shot("prosecap", '.msg.capprobe');
   await ev(`(() => { (window.__cp || []).forEach(e => e.remove()); window.__cp = []; return 1; })()`);
   console.log(`  ${ok && cbOk && nxOk && bandOk && capAll ? "OK — the wrapper is the scroller, the table keeps its natural width, no column is wider than the window it is read in (a cell that is all code keeps its own and never breaks), a code block and a table both say «there is more to the right», and a nested block neither loses its scroller nor eats the turns after it"
@@ -8469,7 +8494,7 @@ ws.close(); chrome.kill(); server.kill(); await sleep(600);   // let chromium cl
 {
   const ran = ALL_SCENARIOS.filter((n) => want(n));
   console.log(`\nharness ran ${ran.length} scenario(s) [${ran.join(" ")}] in ${((Date.now() - T0) / 1000).toFixed(0)}s`
-    + `\n  tiers: core ~93s · one area 6–38s · all ~298s (measured 2026-11-27) — pick the cheapest the diff fits (AGENTS.md).`);
+    + `\n  tiers: core ~93s · one area 6–38s · all ~307s (measured 2026-11-29) — pick the cheapest the diff fits (AGENTS.md).`);
 }
 console.log(KEEP ? "  sandbox kept for eyeballing: " + box : "  sandbox removed (pass --keep to keep it)");
 if (!KEEP) { try { rmSync(box, { recursive: true, force: true }); } catch (e) { console.log("  (sandbox left behind:", e.code + ")"); } }

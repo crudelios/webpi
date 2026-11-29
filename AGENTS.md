@@ -81,7 +81,11 @@ Rules of the same rank as the table:
   before it. Do not widen the tolerance on the strength of one loaded run. (**2026-11-27:** a
   *different* term of the same flag — `|settled edge − last sampled edge| <= 1 px` — went red
   alone when a caption grew the Sessions body ~50 px; it was a phase-sensitive instant and was
-  replaced by a pair, see the lesson below. The peak term above is untouched.)
+  replaced by a pair, see the lesson below. The peak term above is untouched.) `nav`'s
+  `hoverWashOk` is the same animal and pre-dates 2026-11-29: green inside `all`, red **alone** on
+  the new tree and on a clean `git archive HEAD~1` (the corner sample reads 64 instead of <18 —
+  the cue reaching the popup's rounded corner). Do not charge it to a diff that does not touch
+  the nav popup.
 - **A flake that needs a specific predecessor is a different animal.** `bulk`'s count line
   reads `2/6 abertas` under a menu that says `4 fechadas` when `nav` runs right before it
   (green alone, green after `groups`, green after `sel`), and it was proven **pre-existing**
@@ -150,7 +154,7 @@ not a promise:
 | scenario | s | guards |
 |---|---|---|
 | order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 · named 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes · a new session's own file name, adopted from `get_state` |
-| tables 9 | 9 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
+| tables 10 | 10 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a column is never wider than the scroller's own window (`--cellmax` IS its `clientWidth`; a nested table caps by ITS window, 292 not 313) · the cap follows the window across a tier change (the `#chat` width door re-writes it: 661 at 1200, prose back to 2 lines) · what is not code wraps, and a token with no spaces is broken · a cell that is all code is exempt, stays one line, and its ink never reaches the neighbouring column · a cell mixing prose with code is NOT exempt · the table's sideways band: painted at the right edge, flush, box height, off at the end with the left one riding, and its width IS the ramp `fadeRampX()` divides by · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
 | drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 34 · favs 28 · net 25 | 16–34 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands on — a PAIR at BOTH tiers: a dirs section taller than the panel's window lines the «Diretório atual» caption up, one that fits leaves the scroll exactly where it was (the painted box, not rows × row-height) — plus the ✕ winning a real press wherever it passes, and the current-folder LINE opening its own editor without the row growing (Esc / a press outside / navigating close it) · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), EVERY folder row carrying its own star (a real tap writes config.json and never opens the folder), a favourite navigates, an ✕ removes the star not the folder, the three kinds of row painting at one height, and none means no caption |
@@ -193,8 +197,13 @@ not a promise:
   Enter that navigates, a real press outside — and `favs` 26→28 s for the two real star taps;
   `all` re-measured at 303 s and then 305 s, 28/28 green both times, same 28 guards; the
   editor's painted-coverage reads took `side` 33→34 s — `all` was not re-measured for that +1 s,
-  the diff was one CSS rule and one scenario's terms, and `side`+`favs` came back green in 56 s):
-  **`core` = 93 s (14 guards), `all` = 303 s (28 guards), one
+  the diff was one CSS rule and one scenario's terms, and `side`+`favs` came back green in 56 s;
+  and when the table columns were capped and the table gained its sideways band (`tables` 9→10 s
+  — the cap half: the cap pair, the all-code exemption, the table's own band, and the cap followed
+  across a tier change; `all` re-measured at **307 s**, 28/28 green, same 28 guards — one of the
+  28, `nav`, read red on `hoverWashOk` in that run *and* alone on both the new tree and a clean
+  `git archive HEAD~1`, so it is pre-existing, see HISTORY 2026-11-29):
+  **`core` = 93 s (14 guards), `all` = 307 s (28 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -532,10 +541,28 @@ page asks: `GET /api/live_turn`.
   swap re-words — **unless a turn is open and it is the tail bubble**, which is
   `syncLiveTail()`'s case.
 - **A markdown table never squeezes into the bubble's width**: `renderMd` → `wrapTables()` puts
-  every table in a `.mdscroll` scroller (the same pattern as `.md pre`) and the table keeps its
+  every table in a `.mdscroll` scroller inside a `.mdbox` marker host (the same anatomy as
+  `.md pre`/`.prebox`) and the table keeps its
   natural `max-content` width with `min-width:100%`, so a small one still fills the bubble. The
   rule it replaced (`display:inline-block` + `overflow-x` on the table itself) could never
   scroll: shrink-to-fit caps that box at the bubble's width, so the columns just wrapped.
+- **No table column is wider than the window it is read in**: `--cellmax` (the scroller's own
+  `clientWidth`, written by `markMoreX()`, which already reads it for the cue — zero extra
+  layout) as `max-width` on the `th`/`td`. `max-width: 100%` on a cell does nothing (a cell
+  resolves a percentage against the `max-content` table), and capping a `div` inside the cell
+  leaves the cell 20 px past the window (the cap lands on the border box — the app is
+  `border-box` throughout). The number is per scroller: a table markdown nests under a list
+  item its window is 292 px, not 313.
+- **A cell whose WHOLE content is code is exempt (`.fullcode`), decided in JS, never by a
+  selector** — in a cell of «text `code`» the `<code>` is the only ELEMENT child, so
+  `:only-child` would exempt a mostly-prose cell. What is not code breaks; capping such a cell
+  but silencing the break makes the ink run across the next column (measured 407 px).
+- **A table says «there is more to the right»**: `.mdbox` carries the two sideways `.tfade`
+  bands, and the doors that mark code boxes mark both (`'.prebox > pre, .mdbox > .mdscroll'`).
+  The band token is shared with the code blocks on purpose — the ramp move moves both.
+- **`--fade0` is the transparent twin of `--fade`, declared next to it on every bubble**: a
+  gradient ending in plain `transparent` interpolates through black and reads as a darker
+  sliver. Add the pair whenever you add a bubble colour.
 
 - **A markdown code block scrolls sideways, it never wraps** (`wrapPres()`): `pre-wrap` destroys the
   shape it draws — measured, 5 lines of code gave a box **241 px** tall with the tail unreachable and
@@ -623,8 +650,9 @@ page asks: `GET /api/live_turn`.
   carries `.tfade`, so a plain selector can never switch off). `.tbox:has(.tdiff) .tfade
   { display: none }` — the diff's lines carry their own backgrounds. The jump list uses the
   same machinery (`.navscroll` is accepted by `markMore()`'s wrapper lookup, `.prebox` by its
-  sideways twin `markMoreX()`/`fadeRampX()`), so a change
-  to the ramp moves both: keep them together.
+  sideways twin `markMoreX()`/`fadeRampX()`, and so is a table's `.mdbox > .mdscroll` —
+  `markMoreX()` also writes a table's `--cellmax` from the scroller's own painted width), so a change
+  to the ramp moves all of them: keep them together.
 
 ### Scroll, pins, sticky headers
 
