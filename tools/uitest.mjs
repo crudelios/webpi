@@ -2857,8 +2857,11 @@ if (want("tables")) {
       + '  e definir a funcao, que tambem tem uma linha longa:' + NL
       + '  ' + BT.repeat(3) + 'css' + NL + '  .md .prebox { position: ' + 'relativa '.repeat(14) + '; }' + NL + '  ' + BT.repeat(3);
     const cells = 'celula comprida numero '.repeat(3).trim();
+    // coluna a fica uma path em code: a regra isenta uma celula que e toda-code, por isso
+    // esta tabela aninhada continua a ter sobra a sério (e a isencao fica aferida DENTRO de
+    // um wrapper aninhado, que e onde o cap e outro numero: 292, nao 313).
     const tbl = '- tabela dentro do item:' + NL + '  | coluna a | coluna b | coluna c |' + NL
-      + '  |---|---|---|' + NL + '  | ' + cells + ' | 2 | 3 |';
+      + '  |---|---|---|' + NL + '  | ' + BT + '/home/zepedro/Projectos/webpi/uma_pasta_muito_longa_para_a_tabela_aninhada.ts' + BT + ' | ' + cells + ' | 3 |';
     let e1 = null, e2 = null;
     const mdErr = [];          // a throw HERE is the whole bug: it escapes into the redraw loop
     try { e1 = addMsgMd('assistant', '', nest, null); e1.classList.add('nxprobe'); }
@@ -2911,6 +2914,10 @@ if (want("tables")) {
       tbox.scrollLeft = 9999;
       out.tbl = { wrapW: Math.round(tbox.clientWidth), sw: Math.round(tbox.scrollWidth),
                   room: Math.round(tbox.scrollWidth - tbox.clientWidth),
+                  // the cap is written on each scroller, so a table the markdown nested
+                  // under a list item caps by ITS OWN window (292 here, not the 313 of a
+                  // top-level one) — a number computed once per bubble would cap it wrong
+                  capW: Math.round(parseFloat(tbox.style.getPropertyValue('--cellmax') || '0')),
                   reached: Math.round(tbox.scrollLeft),
                   tableW: Math.round(t.getBoundingClientRect().width) };
       tbox.scrollLeft = 0;
@@ -2958,6 +2965,8 @@ if (want("tables")) {
     && bx.some((b) => b.inLi && b.room > 200)                  // the nested one is a real scroller
     && boxOk
     && tb2.room > 200 && tb2.reached >= tb2.room - 1 && tb2.tableW > tb2.wrapW
+    && tb2.capW > 0 && Math.abs(tb2.capW - tb2.wrapW) <= 1
+    && tb2.wrapW < (bb.wrapW || 0) - 5      // a janela dela e OUTRA (292, nao 313): o cap e por scroller
     && nx.tblAll === 1 && nx.reTbl === 1
     && nx.painted >= 18 && nx.tail                          // the batch survived its own bad block
     && nx.perr.length === 0 && (nx.mdErr || []).length === 0
@@ -2966,13 +2975,148 @@ if (want("tables")) {
   console.log(`    ${JSON.stringify(nx)}`);
   console.log(`    aninhamento: marked deu o <pre> ao <li>? ${nx && nx.nestedPre} · tabela ao <li>? ${nx && nx.nestedTbl} · wrappers ${nx && nx.presAll}/${nx && nx.preInLi} pre, ${nx && nx.tblAll} tabela · depois de re-render ${nx && nx.rePre}/${nx && nx.reTbl} (want 2/2 e 1/1: nao empilhar)`);
   console.log(`    caixas (todas, aninhadas ou nao): ${JSON.stringify(bx)}`);
-  console.log(`    tabela aninhada: ${JSON.stringify(tb2)}`);
+  console.log(`    tabela aninhada: ${JSON.stringify(tb2)} · cap escrito ${tb2 && tb2.capW}px pela janela dela ${tb2 && tb2.wrapW}px (a de topo e ${bb.wrapW}px): o cap nao pode vir do bolha`);
   console.log(`    o lote de 10 mensagens pintou ${nx && nx.painted} bolhas, a última visível: ${nx && nx.tail} · erros da página: ${JSON.stringify(nx && nx.perr)} · throws capturados: ${JSON.stringify(nx && nx.mdErr)} (want 0 em tudo)`);
   await shot("nested", '.msg.nxprobe');
   await ev(`(() => { (window.__nx || []).forEach(e => e.remove()); window.__nx = []; return 1; })()`);
   console.log(`    banda estreita ${narrowOk} · css/js do ramp de acordo ${agreeOk} (want true/true)`);
-  console.log(`  ${ok && cbOk && nxOk && bandOk ? "OK — the wrapper is the scroller, the table keeps its natural width, a code block scrolls sideways with a band that says so, and a nested block neither loses its scroller nor eats the turns after it"
-    : `PROBLEM — as quatro metades separadamente: tabela ${ok} · bloco de codigo ${cbOk} · aninhado+lote ${nxOk} · banda ${bandOk} (todas want true)`}`);
+
+  // ---- a coluna de prosa nunca mais larga que a janela onde se le (2026-11-29) ----
+  // A queixa do telefone: uma coluna de prosa numa tabela ficava 1140px larga, UMA linha,
+  // dentro de uma janela de 313px — ler a coluna ERA um scroll horizontal continuo. A regra:
+  // nenhuma coluna excede a largura pintada do proprio scroller (--cellmax, escrito pelo
+  // markMoreX a partir do clientWidth dele) e o que nao for code embrulha; so uma celula
+  // cujo conteudo todo e code fica isenta (uma path partida ao meio e pior do que chegar ate
+  // ela a arrastar). As bandeiras sao pares, e cada uma e a negativa da outra:
+  //   capOk       a coluna de prosa cabe na janela E embrulha (nao e aperta por ser curta)
+  //   brkOk       um token sem espacos (nao-code) E partido: nl >= 2
+  //   codeOk      a coluna de code NAO e capa (nl === 1) e a sua tinta nao toca na vizinha
+  //   mixedOk     celula com prosa + code nao fica isenta (a classe fullcode nao la esta)
+  //   markOk      so a celula toda-code esta marcada — a marca nao pode valer para uma
+  //               celula em que o code e so o filho elemento unico (o CSS nao distingue)
+  const cp = await ev(`(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const NL = String.fromCharCode(10), BT = String.fromCharCode(96);
+    const prose = 'mudou a forma como o wrapTables ancora o involtorio: passou a usar o pai proprio do bloco, o que corrigiu turnos que deixavam de aparecer depois';
+    const tok = 'umidentificadordesetentacaracterespartaapalavraouseestraouraacolunaqueeisto';
+    const pth = '/home/zepedro/Projectos/webpi/ferramentas/uma_pasta_muito_longa_para_testar/um_ficheiro.ts';
+    const md = ['| campo | nota | caminho | identificador |', '|---|---|---|---|',
+                '| ficheiro | ' + prose + ' | ' + BT + pth + BT + ' | ' + tok + ' |',
+                '| outro | texto curto com ' + BT + 'a/b.ts' + BT + ' no meio e palavras suficientes para embrulhar | ' + BT + '/c.ts' + BT + ' | curto |'].join(NL);
+    const e = addMsgMd('assistant', '', md, null);
+    e.classList.add('capprobe');
+    await wait(400);
+    const box = e.querySelector('.mdbox'), sc = e.querySelector('.mdscroll');
+    const t = sc && sc.querySelector('table');
+    if (!box || !sc || !t) return { found: false, boxes: e.querySelectorAll('.mdbox').length,
+                                    scrolls: e.querySelectorAll('.mdscroll').length };
+    const cs = (el) => getComputedStyle(el);
+    const lhOf = (el) => parseFloat(cs(el).lineHeight) || 18;
+    const cellInfo = (c) => {
+      const s = cs(c), b = c.getBoundingClientRect();
+      const textH = b.height - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)
+        - parseFloat(s.borderTopWidth) - parseFloat(s.borderBottomWidth);
+      // as linhas QUE O TEXTO OCUPA, nao a altura da celula: numa linha com uma celula de
+      // prosa de 4 linhas, todas as celulas da linha medem 4 linhas de alto. Um Range sobre
+      // o conteudo da celula da um rectangulo por fragmento; os topos unicos sao as linhas.
+      const rg = document.createRange(); rg.selectNodeContents(c);
+      const rs = Array.from(rg.getClientRects()).filter((q) => q.width > 1 && q.height > 1);
+      // o CENTRO do fragmento, nao o topo: um Range sobre o conteudo da celula devolve o
+      // rect do <code> (que tem padding e borda, por isso comeca 2px mais alto) E o do texto
+      // — contar topos punha uma path de uma linha a dizer «2 linhas».
+      const tops = new Set(rs.map((q) => Math.round((q.top + q.height / 2) / 4)));
+      return { w: Math.round(b.width), rowH: Math.round(textH / lhOf(c)), lines: tops.size,
+               full: c.classList.contains('fullcode'),
+               inkR: rs.length ? Math.round(Math.max.apply(null, rs.map((q) => q.right))) : 0,
+               left: Math.round(b.left), t: (c.textContent || '').slice(0, 10) };
+    };
+    const rows = Array.from(t.querySelectorAll('tr'));
+    const r1 = Array.from(rows[1].children).map(cellInfo);   // prosa + caminho-code + token
+    const r2 = Array.from(rows[2].children).map(cellInfo);   // celula mista
+    const capW = Math.round(parseFloat(sc.style.getPropertyValue('--cellmax') || '0'));
+    const wrapW = Math.round(sc.clientWidth);
+    sc.scrollLeft = 9999;
+    const reached = Math.round(sc.scrollLeft); sc.scrollLeft = 0;
+    const bandR = box.querySelector('.tfade:not(.l)'), bandL = box.querySelector('.tfade.l');
+    const RR = (el) => { const b = el.getBoundingClientRect();
+      return { l: Math.round(b.left), r: Math.round(b.right), h: Math.round(b.height),
+               op: cs(el).opacity, disp: cs(el).display, w: Math.round(parseFloat(cs(el).width) * 10) / 10 };
+    };
+    const bx = box.getBoundingClientRect();
+    const at = { wrapW, capW, sw: Math.round(sc.scrollWidth), room: Math.round(sc.scrollWidth - sc.clientWidth),
+                 reached, tableW: Math.round(t.getBoundingClientRect().width),
+                 tableH: Math.round(t.getBoundingClientRect().height),
+                 cells0: r1, cells1: r2,
+                 boxW: Math.round(bx.width), boxR: Math.round(bx.right), boxH: Math.round(bx.height),
+                 mr: box.classList.contains('moreright'), ml: box.classList.contains('moreleft'),
+                 fr: box.style.getPropertyValue('--fader'), fl: box.style.getPropertyValue('--fadel'),
+                 bandW: Math.round(parseFloat(cs(bandR).width) * 10) / 10,
+                 bandFont: Math.round(parseFloat(cs(box).fontSize) * 10) / 10,
+                 rampX: Math.round((box.__rampX || 0) * 10) / 10,
+                 bandR: RR(bandR), bandL: RR(bandL),
+                 fadeBg: cs(bandR).backgroundImage.slice(0, 90),
+                 ox: cs(sc).overflowX, userSel: cs(bandR).userSelect };
+    sc.scrollLeft = at.room;                                   // o arrasto ate ao fim
+    await wait(250);
+    const end = { sl: Math.round(sc.scrollLeft), mr: box.classList.contains('moreright'),
+                  ml: box.classList.contains('moreleft'), fr: box.style.getPropertyValue('--fader'),
+                  fl: box.style.getPropertyValue('--fadel'), bandR: RR(bandR), bandL: RR(bandL) };
+    sc.scrollLeft = 0; await wait(150);
+    renderMd(e.querySelector('.md'), md);                      // um texto vivo e re-renderizado
+    const reB = e.querySelectorAll('.mdbox').length, reS = e.querySelectorAll('.mdscroll').length;
+    await wait(150);                                           // o microtask do cap
+    const sc2 = e.querySelector('.mdscroll'), box2 = e.querySelector('.mdbox');
+    const re = { boxes: reB, scrolls: reS,
+                 full: e.querySelectorAll('.fullcode').length,
+                 capAgain: Math.round(parseFloat(sc2.style.getPropertyValue('--cellmax') || '0')),
+                 wrapAgain: Math.round(sc2.clientWidth),
+                 mr: box2.classList.contains('moreright') };
+    const page = { chatX: Math.round(chat.scrollWidth - chat.clientWidth),
+                   docX: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
+    window.__cp = [e];
+    return { found: true, at, end, re, page }; })()`, true);
+  const cssTxt2 = readFileSync(path.join(ROOT, "static", "app.css"), "utf8");
+  // as duas regras da banda das tabelas, lidas do ficheiro (o par css/js nao pode derivar)
+  const tBandRule = (/\.md \.mdbox > \.tfade \{([^}]*)\}/.exec(cssTxt2) || [, ''])[1];
+  const tBandW = parseFloat((/width:\s*([\d.]+)em/.exec(tBandRule) || [, ''])[1]);
+  const tStop = parseFloat(/\)\s*(\d+)%/.exec(tBandRule) ? /\)\s*(\d+)%/.exec(tBandRule)[1] : NaN);
+  const A = (cp || {}).at || {}, E2 = (cp || {}).end || {}, RE = (cp || {}).re || {};
+  const c1 = (A.cells0 || [])[1] || {}, cCode = (A.cells0 || [])[2] || {}, cTok = (A.cells0 || [])[3] || {};
+  const cMix = (A.cells1 || [])[1] || {}, cNext = (A.cells1 || [])[2] || {};
+  const capOk = !!A.wrapW && Math.abs(A.capW - A.wrapW) <= 1        // o numero e a caixa pintada
+    && c1.w > 0 && c1.w <= A.wrapW + 1 && c1.lines >= 3;             // capa E embrulhou
+  const brkOk = cTok.w <= A.wrapW + 1 && cTok.lines >= 2 && !cTok.full;  // nao-code parte-se
+  const codeOk = cCode.full && cCode.w > A.wrapW + 20 && cCode.lines === 1
+    && cCode.inkR <= cTok.left + 1;                                 // tinta nao invade a vizinha
+  const mixedOk = !cMix.full && cMix.w <= A.wrapW + 1 && cMix.lines >= 2;
+  const markOk = RE.full === 2;                                    // 2 celulas toda-code, nem mais uma
+  const roomOk = A.room > 200 && A.reached === A.room && A.ox === 'auto';
+  const tBandOk = A.bandR && parseFloat(A.bandR.op) > 0.9 && A.bandR.disp === 'block'
+    && Math.abs(A.bandR.r - A.boxR) <= 1 && Math.abs(A.bandR.h - A.boxH) <= 1
+    && A.bandL.disp === 'none' && parseFloat(A.fl || '0') < 0.02
+    && A.mr && !A.ml
+    && E2.sl >= A.room - 1 && !E2.mr && parseFloat(E2.fr || '1') < 0.02
+    && E2.ml && parseFloat(E2.bandL.op) > 0.9 && E2.bandL.disp === 'block'
+    && E2.bandR.disp === 'none'
+    && A.bandW > 4 && Math.abs(A.rampX - A.bandW) < 0.6
+    && isFinite(tBandW) && Math.abs(A.bandW - A.bandFont * tBandW) < 0.6;
+  const tSolidOk = isFinite(tStop) && tStop >= 50 && (100 - tStop) / 100 <= 0.5
+    && A.bandW * (100 - tStop) / 100 <= 8;
+  const tStackOk = RE.boxes === 1 && RE.scrolls === 1 && Math.abs(RE.capAgain - RE.wrapAgain) <= 1 && RE.mr;
+  const capAll = capOk && brkOk && codeOk && mixedOk && markOk && roomOk && tBandOk && tSolidOk
+    && tStackOk && ((cp || {}).page || {}).chatX <= 0 && ((cp || {}).page || {}).docX <= 0;
+  console.log("  a coluna de prosa e a janela (o cap, as celulas de code e a banda da tabela):");
+  console.log(`    ${JSON.stringify(A)}`);
+  console.log(`    arrastado ate ao fim: ${JSON.stringify(E2)}`);
+  console.log(`    depois de re-render: ${JSON.stringify(RE)} (want 1 caixa, 1 scroller, 2 celulas toda-code, o cap igual otra vez)`);
+  console.log(`    banda da tabela: ${A.bandW}px pintados (token ${tBandW}em x fonte da caixa ${A.bandFont}px), rampa ate ${tStop}% => solidos ${Math.round(A.bandW * (100 - (tStop || 0)) / 100 * 10) / 10}px; o ramp do markMoreX e ${A.rampX}px; fundo ${JSON.stringify(A.fadeBg)}`);
+  console.log(`    janelas: scroller ${A.wrapW}px · cap escrito ${A.capW}px · sobra ${A.room}px alcancado ${A.reached}px · tabela ${A.tableW}x${A.tableH} (antes da regra media 1917x85 e sobra 1604px)`);
+  console.log(`    colunas: prosa ${c1.w}px/${c1.lines}ln · token ${cTok.w}px/${cTok.lines}ln (partiu-se) · code ${cCode.w}px/${cCode.lines}ln (isenta, tinta ${cCode.inkR} <= vizinha ${cTok.left}) · mista ${cMix.w}px/${cMix.lines}ln full=${cMix.full}`);
+  console.log(`    bandeiras: cap ${capOk} · parte-se ${brkOk} · code isenta ${codeOk} · mista nao isenta ${mixedOk} · marcas ${markOk} · sobra alcancada ${roomOk} · banda ${tBandOk} · banda estreita ${tSolidOk} · sem empilhar ${tStackOk} · pagina ao lado ${JSON.stringify((cp || {}).page)}`);
+  await shot("prosecap", '.msg.capprobe');
+  await ev(`(() => { (window.__cp || []).forEach(e => e.remove()); window.__cp = []; return 1; })()`);
+  console.log(`  ${ok && cbOk && nxOk && bandOk && capAll ? "OK — the wrapper is the scroller, the table keeps its natural width, no column is wider than the window it is read in (a cell that is all code keeps its own and never breaks), a code block and a table both say «there is more to the right», and a nested block neither loses its scroller nor eats the turns after it"
+    : `PROBLEM — as metades separadamente: tabela ${ok} · bloco de codigo ${cbOk} · aninhado+lote ${nxOk} · banda do codigo ${bandOk} · cap das colunas ${capAll} (todas want true)`}`);
 
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   await sleep(200);

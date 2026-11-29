@@ -419,7 +419,7 @@
      they are chrome (drawn, empty, pointer-events: none) and must stay out */
   #chat .tfade { user-select: none; }
   .msg { max-width: 80%; min-width: min(260px, 100%); border-radius: var(--radius, 10px); word-wrap: break-word;
-  overflow-wrap: anywhere; position: relative; --fade: var(--panel2);
+  overflow-wrap: anywhere; position: relative; --fade: var(--panel2); --fade0: rgba(30, 34, 43, 0);
   /* the two magic constants of the sticky anatomy, named so they can be
      retuned globally without praying: the corner radius and the veil band
      (which must stay <= body top padding and > radius/2 for the release
@@ -600,10 +600,10 @@
     color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
   .kmenu button:hover { background: rgba(255,255,255,.07); }
   .kmenu .kinfo { padding: 6px 11px 7px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; }
-  .msg.user { background: var(--user); --fade: var(--user); align-self: flex-end; }
+  .msg.user { background: var(--user); --fade: var(--user); --fade0: rgba(34, 51, 77, 0); align-self: flex-end; }
   .msg.user .md { white-space: normal; }
   .msg.assistant { background: var(--panel2); }
-  .msg.tool { background: var(--tool); --fade: var(--tool); font-size: 13px; color: var(--muted); }
+  .msg.tool { background: var(--tool); --fade: var(--tool); --fade0: rgba(43, 36, 54, 0); font-size: 13px; color: var(--muted); }
   .msg.tool > details > .dbody > * { padding-top: 12px; }
   .msg.tool .tstat { font-size: 12px; }
   .msg.tool summary b { color: var(--text); }
@@ -614,7 +614,7 @@
   .tdiff pre.ddel { background: #391b1b; }
   .tdiff pre.dctx { background: none; color: var(--muted); }
   .tdiff .dhead { font-size: 11px; color: var(--muted); margin: 6px 0 2px; text-transform: uppercase; }
-  .msg.system { background: transparent; --fade: transparent; border: 1px dashed var(--border); font-size: 13px; color: var(--muted); white-space: pre-wrap; }
+  .msg.system { background: transparent; --fade: transparent; --fade0: rgba(0, 0, 0, 0); border: 1px dashed var(--border); font-size: 13px; color: var(--muted); white-space: pre-wrap; }
   .busy { color: var(--muted); font-size: 14px; padding: 4px 6px; animation: busyIn .25s ease; }
   .busy .who { display: inline; margin: 0 6px 0 0; }
   .busy .bdet { font-size: 12.5px; opacity: .8; }
@@ -623,8 +623,8 @@
   .busy .dots span:nth-child(3) { animation-delay: .4s; }
   @keyframes busyDot { 30% { opacity: 1; } 60% { opacity: .15; } }
   @keyframes busyIn { from { opacity: 0; transform: translateY(4px); } }
-  .msg.warn { background: #2d2416; --fade: #2d2416; border: 1px solid #5c4a26; color: var(--amber); font-size: 13px; white-space: pre-wrap; }
-  .msg.thinking { background: #141b28; --fade: #141b28; color: var(--think-ink); font-style: italic; font-size: 13px; }
+  .msg.warn { background: #2d2416; --fade: #2d2416; --fade0: rgba(45, 36, 22, 0); border: 1px solid #5c4a26; color: var(--amber); font-size: 13px; white-space: pre-wrap; }
+  .msg.thinking { background: #141b28; --fade: #141b28; --fade0: rgba(20, 27, 40, 0); color: var(--think-ink); font-style: italic; font-size: 13px; }
   .msg.thinking summary { cursor: pointer; text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
   .msg.thinking .md { font-style: normal; }
   .msg .who { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -803,15 +803,63 @@
   /* A table is the one markdown block that cannot be wrapped into the bubble's width:
      squeezed, every column becomes a narrow strip of wrapped words and the row
      alignment the table exists for is gone (asked from a phone, 2026-11-26: «as tabelas
-     ficam muito estreitas»). The wrapper is the scroller — the same pattern as `.md pre`
+     ficam muito estreitas»). The scroller is the wrapper — the same pattern as `.md pre`
      above — and the table keeps its natural width; the min-width is what keeps a
      SMALL table filling the bubble instead of sitting in it as a postage stamp.
      What this replaces was `display:inline-block; max-width:100%; overflow-x:auto`
      on the table itself, which never scrolled: shrink-to-fit caps that box at the
-     bubble's width, so the columns just squeezed inside it and no bar appeared. */
-  .mdscroll { overflow-x: auto; margin: .5em 0; }
+     bubble's width, so the columns just squeezed inside it and no bar appeared.
+     The anatomy is now the code block's exactly: an outer `.mdbox` (the marker host,
+     `position: relative`) holds the two sideways bands, and the `.mdscroll` inside it is
+     the scroller — the cue is a SIBLING overlay, and here the scroller IS the box that
+     scrolls, so it cannot also be the box the bands are pinned to. Same banned designs as
+     `.prebox`: no sticky pseudo inside the scroller, no mask-image on the scroller or the
+     wrapper (both make Chromium lose the clip: the ghost line). */
+  .md .mdbox { position: relative; margin: .5em 0; }
+  .md .mdbox > .mdscroll { overflow-x: auto; margin: 0; }
   .mdscroll > table { width: max-content; min-width: 100%; }
   .md th,.md td { border: 1px solid var(--border); padding: 4px 9px; }
+  /* A column is never wider than the window it is read in. --cellmax is written by
+     markMoreX() from the scroller's own clientWidth, so the number IS what the page shows
+     and cannot drift. Measured before the rule (390px window, 313px wrapper): a prose
+     column 1140px wide on ONE line, sideways room 1604px — reading a column was itself a
+     sideways scroll (phone, 2026-11-29). With the cap: 313px over 4 lines, room 379px,
+     ~4x less scrolling. The cap lands on the BORDER box because the app is
+     `box-sizing: border-box`, which is why it is written on the th/td and not on a div
+     inside the cell (that one measures 332 — the window plus the cell's 20px of padding,
+     and it needed a DOM pass for nothing). It must NOT be `max-width: 100%`: a cell
+     resolves a percentage against the table, whose width is max-content, and measured
+     that does nothing at all (columns stayed 877/806). `var(--cellmax, none)` is the
+     fail-open: an unwritten cap is the old behaviour, never a cap of zero.
+     A cell that is ONLY code (.fullcode, decided in JS — a cell of «texto code» holds the
+     code as its only ELEMENT child, so no selector tells the two apart) is exempt: a path
+     is the reason the scroller exists, and the bubble's own overflow-wrap: anywhere would
+     cut it in the middle. Measured exempt: 735px column, ONE line, 0px of ink over the
+     neighbour. The alternative measured and REJECTED: keep the cap and silence the break —
+     the word does not break and its ink runs 407px across the next column. What is not
+     code breaks; a cell that mixes prose with code is not code. */
+  .md .mdscroll > table th, .md .mdscroll > table td { max-width: var(--cellmax, none); }
+  .md .mdscroll > table th.fullcode, .md .mdscroll > table td.fullcode { max-width: none; }
+  /* the sideways cue, same anatomy as the two code bands above and the SAME 1.2em token on
+     purpose: markMoreX()/fadeRampX() divide by the band's own painted width, so a change
+     to the ramp moves code blocks and tables together (`--scenario tables` guards both).
+     The solid end is var(--fade), the bubble's own colour — a table is transparent, so it
+     has no colour of its own the way a code block has #0c0e12 — and --fade0 is its
+     transparent twin, declared next to every --fade: a gradient that ends in plain
+     `transparent` interpolates through black and reads as a darker sliver. */
+  .md .mdbox > .tfade { display: none; position: absolute; top: 0; bottom: 0; right: 0;
+    width: 1.2em; pointer-events: none;
+    opacity: var(--fader, 1);
+    background: linear-gradient(to right, var(--fade0, rgba(30, 34, 43, 0)),
+      var(--fade, var(--panel2)) 72%); }
+  .md .mdbox > .tfade.l { right: auto; left: 0;
+    opacity: var(--fadel, 1);
+    background: linear-gradient(to left, var(--fade0, rgba(30, 34, 43, 0)),
+      var(--fade, var(--panel2)) 72%); }
+  /* :not(.l) for the same reason as the code bands: the left band carries .tfade too, so a
+     plain selector could never switch the right one off */
+  .md .mdbox.moreright > .tfade:not(.l) { display: block; }
+  .md .mdbox.moreleft > .tfade.l { display: block; }
   .md a { color: var(--accent); }
   .md hr { border: none; border-top: 1px solid var(--border); margin: .8em 0; }
 

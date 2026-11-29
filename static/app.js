@@ -807,13 +807,42 @@ function renderMd(el, text) {
 function wrapTables(el) {
   for (const t of el.querySelectorAll('table')) {
     const w = document.createElement('div');
-    w.className = 'mdscroll';
+    w.className = 'mdbox';
+    const s = document.createElement('div');
+    s.className = 'mdscroll';
     // the block's OWN parent, never `el`: markdown nests a fenced block or a table inside
     // a list item / a blockquote, and insertBefore wants a direct child of the node it is
     // called on. With `el` the call throws and the throw kills the whole redraw (see
     // HISTORY 2026-11-26: one such block in a 358-message history ate every turn after it).
     t.parentNode.insertBefore(w, t);
-    w.appendChild(t);
+    w.appendChild(fadeBand('l'));
+    w.appendChild(s);
+    s.appendChild(t);
+    w.appendChild(fadeBand('r'));
+    markCodeCells(t);
+    outPinX(s);
+    // wrapPres has the same microtask for the same reason: before the bubble is in the
+    // document the scroller reports clientWidth == 0, and a cap written from that number
+    // would cap every column to zero.
+    queueMicrotask(() => { if (t.isConnected) markMoreX(s); });
+  }
+}
+
+// A cell whose WHOLE content is code is the one cell with no width cap: a path or an
+// identifier is the reason the scroller exists, and breaking one in the middle is worse
+// than scrolling to it (asked from a phone, 2026-11-29: «o que não for code quebra e só
+// isentar se todo o conteúdo for code»). This is not expressible as a CSS selector: a cell
+// of «texto `code`» has the <code> as its only ELEMENT child, so :only-child would exempt
+// a cell that is mostly prose. A text node carrying words disqualifies the cell.
+function markCodeCells(t) {
+  for (const c of t.querySelectorAll('th, td')) {
+    let code = 0, prose = false;
+    for (const k of c.childNodes) {
+      if (k.nodeType === 3) { if (k.data.trim()) prose = true; continue; }
+      if (k.nodeType === 1 && k.tagName === 'CODE') { code++; continue; }
+      prose = true; break;
+    }
+    c.classList.toggle('fullcode', code > 0 && !prose);
   }
 }
 
@@ -2050,7 +2079,7 @@ new MutationObserver(ms => {                 // register freshly added bubbles,
       // scrollHeight/clientHeight are both 0 — so the «lines below» fade was never
       // set at creation (a clipped command with no hint). Now that it has layout:
       n.querySelectorAll('.targs, .tres, .tdiff').forEach(markMore);
-      n.querySelectorAll('.prebox > pre').forEach(markMoreX);   // same reason, sideways
+      n.querySelectorAll('.prebox > pre, .mdbox > .mdscroll').forEach(markMoreX);   // same reason, sideways
     }
     // ResizeObserver and IntersectionObserver hold STRONG references to their
     // targets: without unobserve, every bubble detached by a session swap
@@ -2071,7 +2100,7 @@ chat.addEventListener('toggle', (e) => {
   const det = e.target;
   if (!det || det.tagName !== 'DETAILS') return;
   const go = () => { det.querySelectorAll('.targs, .tres, .tdiff').forEach(markMore);
-    det.querySelectorAll('.prebox > pre').forEach(markMoreX); };
+    det.querySelectorAll('.prebox > pre, .mdbox > .mdscroll').forEach(markMoreX); };
   go(); setTimeout(go, 380);                 // ~SLIDE_MS, see slideBody
 }, true);
 window.addEventListener('resize', syncMsgExtents);
@@ -3353,7 +3382,16 @@ function markMoreX(box) {
   const over = room - gone > 0.5, behind = gone > 0.5;
   box.classList.toggle('moreright', over);
   box.classList.toggle('moreleft', behind);
-  const w = box.closest && box.closest('.prebox');
+  // the per-column cap of a table: a column is never wider than the window it is read in
+  // (a prose column measured 1140px on ONE line inside a 313px window, 2026-11-29: reading
+  // the column WAS a sideways scroll). The number is the SCROLLER's own painted width, so
+  // the cap cannot drift from what the page shows, and a table markdown nested under a list
+  // item (that window measures 292, not 313) caps by its own window. A zero read leaves the
+  // old value alone: no cap beats a cap of zero.
+  if (box.classList.contains('mdscroll') && box.clientWidth > 4) {
+    box.style.setProperty('--cellmax', box.clientWidth + 'px');
+  }
+  const w = box.closest && box.closest('.prebox, .mdbox');
   if (!w) return;
   w.classList.toggle('moreright', over); w.classList.toggle('moreleft', behind);
   const ramp = fadeRampX(w);
@@ -3368,7 +3406,7 @@ new ResizeObserver(() => {
   const w = chat.clientWidth;
   if (w === mdBoxW) return;
   mdBoxW = w;
-  chat.querySelectorAll('.prebox > pre').forEach(markMoreX);
+  chat.querySelectorAll('.prebox > pre, .mdbox > .mdscroll').forEach(markMoreX);
 }).observe(chat);
 
 // the caption above the first box, painted only while that box has content
