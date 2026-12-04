@@ -797,6 +797,36 @@
      reaching past it into the bubble */
   .md .prebox { position: relative; margin: .4em 0 .7em; }
   .md .prebox > pre { margin: 0; }
+  /* The copy chip, pinned to the WRAPPER's corner — never inside the <pre>: an absolutely
+     positioned child of a SCROLLER scrolls with it, so after one sideways drag it would sit
+     in the middle of the block. Its background is the block's own colour, so where a long
+     line runs under it the corner reads as chrome rather than as a half-erased character
+     (the band beside it is a gradient OVER text; this is a solid plate IN FRONT of it).
+     Dimmed at rest, full on hover or on keyboard focus; on a touch device always visible,
+     just dimmed — same compromise as the bubble kebab. */
+  .md .prebox > .copycode {
+    position: absolute; z-index: 2; top: 5px; right: 5px;
+    display: flex; padding: 2px; border: 1px solid var(--border); border-radius: 6px;
+    background: #0c0e12; color: var(--muted); cursor: pointer; opacity: .5;
+    user-select: none; -webkit-user-select: none;
+  }
+  .md .prebox:hover > .copycode, .md .copycode:hover, .md .copycode:focus-visible { opacity: 1; }
+  .md .copycode:hover { color: var(--text); }
+  /* The focus hint of the house (the border the control already has, one step lighter) has
+     to be written out HERE: `.md .prebox > .copycode` out-specifies the generic
+     `button:focus-visible` rule, exactly like #favBtn and the row stars do. */
+  .md .copycode:focus-visible { border-color: var(--thumb-hi); }
+  /* the ✓ replaces the two rectangles; the state is a moment, the app drops it back */
+  .copycode .ic-done { display: none; }
+  .copycode[data-state="done"] .ic-copy { display: none; }
+  .copycode[data-state="done"] .ic-done { display: block; }
+  .copycode[data-state="done"] { color: var(--accent2); opacity: 1; }
+  /* touch: the glyph stays small, the TARGET grows (the invisible halo, as everywhere — a
+     bigger BOX would eat a line of code) */
+  @media (hover: none) {
+    .md .prebox > .copycode { opacity: .75; }
+    .md .prebox > .copycode::before { content: ''; position: absolute; inset: -9px; }
+  }
   .md pre code { background: none; border: none; padding: 0; }
   .md blockquote { border-left: 3px solid var(--border); margin: .4em 0; padding: .1em .8em; color: var(--muted); }
   .md table { border-collapse: collapse; margin: 0; font-size: 13px; }

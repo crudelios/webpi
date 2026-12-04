@@ -5266,3 +5266,66 @@ canto redondo do *popup*). Corri o `nav` **sozinho numa árvore limpa de `git ar
 (nenhuma da minha diff nela): `hoverWashOk=false`, mesma amostra 64, `untouched` verde. É
 pré-existente e do *popup*, não das tabelas; passei à frente, mas ficou na lista dos cenários
 sensíveis ao *run* carregado no `AGENTS.md`, para a próxima diff não ser acusada disto.
+
+## 2026-12-04 · Um bloco de código ganhou chip para copiar (o ⋯ copiava a mensagem inteira)
+
+Pedido: «nos blocos `pre` podes criar um botão/ícone para copiar o conteúdo? Usa svg para o
+ícone». Até agora a única porta era o ⋯ da bolha, que copia a **mensagem** — o bloco vinha lá
+dentro, no meio da prosa. O chip copia **só o bloco**; o ⋯ fica como estava.
+
+**Anatomia (o que não é intercambiável):** o botão é filho do **wrapper** `.prebox`, nunca do
+`<pre>`. Um filho posicionado absolutamente dentro de um *scroller* **rola com ele**: ao fim de
+um arrastão lateral o chip ficava no meio do bloco. É acrescentado **por último**, por cima da
+banda direita, e a sua caixa é uma placa **sólida** da cor do bloco (`#0c0e12`): a banda ao lado
+é um gradiente *sobre* texto, isto é uma placa *à frente* dele, e uma placa semi-transparente leria
+como um caractere meias-apagado. Não custa layout nem linha: a geometria do bloco não foi tocada
+(`tables` continua a medir 112px de caixa, 1746px de sobra, banda de 18px).
+
+**O glifo é desenhado, não emoji, e obedece à regra de fase:** escala exactamente 1
+(*viewBox* 20 == 20px CSS) e com `stroke-width` ímpar (1.5) todos os traços alinhados com os
+eixos ficam a deslocamentos de **meia unidade da origem do viewBox** (rects em 7.5/2.5 e
+3.5/6.5). A caixa de tinta dos dois rectângulos é centrada **por construção, não a olho**: tinta
+em x 2.75…17.25 e y 1.75…18.25, centrada nos 10,10 — se descesse o rectângulo de trás 1.5px para
+«centrar» os números, os traços passariam a coordenadas inteiras e a costura voltava. O ✓ é o
+segundo svg do mesmo botão; o estado `data-state="done"` troca-os, e o ✓ é **um momento** (1,6s),
+não um estado.
+
+**Nome e idioma:** o chip não tem texto — o nome vive em `title` **e** `aria-label`, escrito por
+`ariaLbl(b, 'copy_block')`, por isso `relabelChat()` redesenhe-o numa troca de idioma como
+qualquer outra legenda do chat. Chaves novas: `copy_block` / `copied_block` (maiúsculas: é
+*cromo desenhado como controlo*).
+
+**O toque é `pressAction`, não `onclick`:** no telemóvel o *click* de compatibilidade chega depois
+e confirmaria a cópia uma segunda vez. O *halo* invisível (`::before`, `inset: -9px`) faz o alvo
+ter 44px sem a **caixa** comer uma linha de código.
+
+### Medições (todas no cenário, nenhuma em comentário do CSS)
+
+`tables` ganhou um passo com fixture própria, *tap* real por CDP no centro do chip e a porta
+única da app para a área de transferência (`copyText`) interceptada:
+
+| o que se afirma | lido |
+|---|---|
+| um chip por wrapper, e **nenhum dentro do `<pre>`** | `boxes 1`, `inPre false` |
+| o glifo a escala 1 | `viewBox 20 == svg.width 20 == css 20px` |
+| o canto dentro da caixa do wrapper | `26×26px`, topo `+5px`, `insideRight/insideTop` |
+| o ponto acerta mesmo no chip | `elementFromPoint → .copycode` |
+| o texto copiado **é** o do bloco (sem o `\n` do fim) | 27 caracteres, `same true` |
+| uma só cópia por toque, e o ✓ volta | `taps 1`, `done → copy` aos 1.7s |
+| o nome é re-rotulado | `copy_block → copied_block`, `aria` de volta no fim |
+
+**A mutação que prova que a guarda morde:** apagar a linha `w.appendChild(copyChip(p))` →
+`chipOk=false` e o cenário diz `PROBLEM … bloco de codigo true` (isto é: o vermelho nomeia o
+chip, não outra metade). Corrida verde outra vez com a reposição, e `tables+drawer+sel` verde em
+32s — o chip não rouba o dedo ao arrastão lateral do bloco nem ao dois-toques que selecciona
+uma linha.
+
+**Custos re-medidos:** `tables` 10→**13 s** (duas corridas, uma antes do passo e outra depois),
+`all` 307→**309 s**, 28/28 verde — desta vez também o `nav`, que no 2026-11-29 tinha lido
+vermelho em `hoverWashOk`.
+
+**A landmine que voltei a apanhar, um ano depois de estar escrita:** para desfazer a mutação usei
+`git checkout -- static/app.js`, que comeu **também** a funcionalidade da vez (ainda não
+estava em *commit*). Salvou-a um `cp` para `/tmp` tirado antes da mutação. A regra do
+`AGENTS.md` está certa e está mais afiada do que estava: *ou se faz commit do que se vai
+mutilar, ou se repõe a mutilação por texto exacto* — `git checkout` não é uma das duas.

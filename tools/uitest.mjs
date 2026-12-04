@@ -2827,6 +2827,96 @@ if (want("tables")) {
   await shot("codeblock", '.msg.cbprobe');
   await ev(`(() => { (window.__cb || []).forEach(e => e.remove()); window.__cb = []; return 1; })()`);
 
+  // ---- the copy chip of a code block (asked 2026-12-04) -------------------------
+  // The chip lives in the WRAPPER's corner, outside the scroller. What can break and is
+  // asserted here: it landing inside the <pre> (an absolutely positioned child of a
+  // scroller scrolls with the lines and would sit in the middle of the block), its glyph
+  // drawn at a scale that is not 1 (the phase rule), a tap that copies the wrong text, a
+  // ✓ that never goes back, and a name frozen in the language the chip was born in.
+  const chipSetup = await ev(`(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const NL = String.fromCharCode(10), BT = String.fromCharCode(96);
+    const e = addMsgMd('assistant', '', BT.repeat(3) + NL
+      + 'function wrapPres(el) {' + NL
+      + '  for (const p of el.querySelectorAll("pre")) {' + NL
+      + '    const w = document.createElement("div");' + NL
+      + '    w.className = "prebox";' + NL
+      + '    w.appendChild(copyChip(p));   // esta linha e comprida de mais para a janela do bloco, por isso pede a banda de corte' + NL
+      + '  }' + NL + '}' + NL + BT.repeat(3), null);
+    e.classList.add('chipprobe');
+    await wait(400);
+    const box = e.querySelector('.prebox'), pre = e.querySelector('.prebox > pre');
+    const ch = box && box.querySelector(':scope > .copycode');
+    if (!ch || !pre) return { found: false, boxes: e.querySelectorAll('.prebox').length };
+    e.scrollIntoView({ block: 'center' });
+    await wait(120);
+    const inPre = !!pre.querySelector('.copycode');       // the banned shape, asserted absent
+    const svg = ch.querySelector('svg.ic-copy');
+    const vb = svg.getAttribute('viewBox').split(' ').map(Number);
+    const cr = ch.getBoundingClientRect(), br = box.getBoundingClientRect(), wr = box.getBoundingClientRect();
+    const seen = [];                                      // the app's ONE clipboard door
+    window.__copyReal = window.copyText;
+    window.copyText = (t) => { seen.push(t); window.__seen = seen; };
+    let want = pre.textContent;
+    while (want.endsWith(NL)) want = want.slice(0, -1);
+    window.__want = want;
+    const r = document.elementFromPoint(Math.round(cr.left + cr.width / 2), Math.round(cr.top + cr.height / 2));
+    return { found: true, inPre, seen, boxes: box.querySelectorAll(':scope > .copycode').length,
+             svW: svg.width.baseVal.value, svCssW: Math.round(parseFloat(getComputedStyle(svg).width) * 10) / 10,
+             vbW: vb[2], vbX: vb[0], vbY: vb[1], stroke: parseFloat(svg.getAttribute('stroke-width')),
+             chip: { x: Math.round(cr.left + cr.width / 2), y: Math.round(cr.top + cr.height / 2),
+                     w: Math.round(cr.width), h: Math.round(cr.height) },
+             insetTop: Math.round(cr.top - br.top), insideRight: cr.right <= wr.right + 0.5,
+             insideTop: cr.top >= wr.top - 0.5,
+             hit: r ? (String(r.className || '') || r.tagName) : null,
+             hitChip: !!(r && r.closest && r.closest('.copycode')),
+             aria: ch.getAttribute('aria-label'), lblAria: ch.dataset.lblAria || null };
+  })()`, true);
+  let chipTap = { ok: false }, chipBack = { ok: false };
+  if (chipSetup && chipSetup.found) {
+    // the three states the eye sees, shot for the record: dim, opaque under a mouse, and
+    // the ✓ that replaces the glyph after a copy
+    await shot("chip", '.msg.chipprobe');
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: chipSetup.chip.x, y: chipSetup.chip.y });
+    await sleep(250);
+    await shot("chip_hover", '.msg.chipprobe');
+    await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: chipSetup.chip.x, y: chipSetup.chip.y, id: 7 }] });
+    await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sleep(150);
+    chipTap = await ev(`(() => {
+      const ch = document.querySelector('.chipprobe .copycode');
+      if (!ch) return { ok: false };
+      const ic = ch.querySelector('.ic-copy'), dn = ch.querySelector('.ic-done');
+      return { ok: true, state: ch.dataset.state, seen: (window.__seen || []).length,
+               same: (window.__seen || [])[0] === window.__want,
+               chars: ((window.__seen || [])[0] || '').length, wantChars: (window.__want || '').length,
+               copyDisp: getComputedStyle(ic).display, doneDisp: getComputedStyle(dn).display,
+               aria: ch.getAttribute('aria-label'), lblAria: ch.dataset.lblAria || null };
+    })()`, true) || { ok: false };
+    await shot("chip_done", '.msg.chipprobe');
+    await sleep(1700);                      // the ✓ is a moment, not a state
+    chipBack = await ev(`(() => {
+      const ch = document.querySelector('.chipprobe .copycode');
+      if (!ch) return { ok: false };
+      const out = { ok: true, state: ch.dataset.state, taps: (window.__seen || []).length,
+                    aria: ch.getAttribute('aria-label') };
+      if (window.__copyReal) window.copyText = window.__copyReal;
+      return out;
+    })()`, true) || { ok: false };
+  }
+  const chipOk = !!(chipSetup && chipSetup.found)
+    && chipSetup.boxes === 1 && chipSetup.svW === chipSetup.vbW && Math.abs(chipSetup.svCssW - chipSetup.vbW) < 0.6
+    && chipSetup.inPre === false && chipSetup.insideRight && chipSetup.insideTop
+    && chipSetup.insetTop >= 0 && chipSetup.insetTop <= 12 && chipSetup.hitChip
+    && chipTap.ok && chipTap.state === 'done' && chipTap.seen === 1 && chipTap.same
+    && chipTap.copyDisp === 'none' && chipTap.doneDisp !== 'none' && chipTap.lblAria === 'copied_block'
+    && chipBack.ok && chipBack.state === 'copy' && chipBack.taps === 1 && chipBack.aria === chipSetup.aria;
+  console.log(`  o chip de copiar do bloco de codigo:`);
+  console.log(`    ${JSON.stringify(chipSetup)}`);
+  console.log(`    tap: ${JSON.stringify(chipTap)} · depois de 1.7s: ${JSON.stringify(chipBack)}`);
+  console.log(`    bandeiras: 1 chip por bloco · escala 1 (viewBox ${chipSetup && chipSetup.vbW} == css ${chipSetup && chipSetup.svCssW}) · fora do scroller ${chipSetup && chipSetup.inPre === false} · canto dentro da caixa (topo +${chipSetup && chipSetup.insetTop}px) · o ponto acerta no chip ${chipSetup && chipSetup.hitChip} · payload igual ao pre ${chipTap && chipTap.same} · ✓ troca ${chipTap && chipTap.doneDisp} e volta ${chipBack && chipBack.state} · uma so copia ${chipBack && chipBack.taps} · nome re-rotulado ${JSON.stringify(chipSetup && chipSetup.lblAria)} -> ${JSON.stringify(chipTap && chipTap.lblAria)} (want 1 chip, escala 1, fora do scroller, payload igual, ✓ temporario, uma copia)`);
+  await ev(`(() => { document.querySelectorAll('.chipprobe').forEach(e => e.remove()); return 1; })()`);
+
   // ---- the same two wrappers when markdown NESTS the block (2026-11-26) ----------
   // The report that found this: «esta sessão está avariada no webpi, não mostra tudo e
   // acaba a meio; no pi funciona». Neither the pager nor the link: a fence indented TWO
@@ -3140,7 +3230,7 @@ if (want("tables")) {
   console.log(`    bandeiras: cap ${capOk} · parte-se ${brkOk} · code isenta ${codeOk} · mista nao isenta ${mixedOk} · marcas ${markOk} · sobra alcancada ${roomOk} · banda ${tBandOk} · banda estreita ${tSolidOk} · cap na janela larga ${capWideOk} · sem empilhar ${tStackOk} · pagina ao lado ${JSON.stringify((cp || {}).page)}`);
   await shot("prosecap", '.msg.capprobe');
   await ev(`(() => { (window.__cp || []).forEach(e => e.remove()); window.__cp = []; return 1; })()`);
-  console.log(`  ${ok && cbOk && nxOk && bandOk && capAll ? "OK — the wrapper is the scroller, the table keeps its natural width, no column is wider than the window it is read in (a cell that is all code keeps its own and never breaks), a code block and a table both say «there is more to the right», and a nested block neither loses its scroller nor eats the turns after it"
+  console.log(`  ${ok && cbOk && nxOk && bandOk && chipOk && capAll ? "OK — the wrapper is the scroller, the table keeps its natural width, no column is wider than the window it is read in (a cell that is all code keeps its own and never breaks), a code block and a table both say «there is more to the right», a code block has a copy chip that copies ITS text, and a nested block neither loses its scroller nor eats the turns after it"
     : `PROBLEM — as metades separadamente: tabela ${ok} · bloco de codigo ${cbOk} · aninhado+lote ${nxOk} · banda do codigo ${bandOk} · cap das colunas ${capAll} (todas want true)`}`);
 
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });

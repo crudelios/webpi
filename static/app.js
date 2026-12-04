@@ -202,6 +202,8 @@ const I18N = {
     // coloured diff; the live one has no diff yet, so it says which block is which)
     fld_edit_old: 'Antigo', fld_edit_new: 'Novo', fld_edit_n: 'Edição {n}',
     options: 'opções', copy: '📋 copiar texto', copied: '✓ copiado',
+    // the copy chip of a code block: its name lives in title/aria-label, never as text
+    copy_block: 'Copiar o bloco de código', copied_block: 'Copiado',
     line_s: 'linha', line_p: 'linhas', added_s: 'acrescentada', added_p: 'acrescentadas',
     removed_s: 'apagada', removed_p: 'apagadas', written_s: 'escrita', written_p: 'escritas',
     read_s: 'lida', read_p: 'lidas', out_lines: '↩ {n} {lines} de saída', res_lines: '↳ {n} {lines} de resultado',
@@ -320,6 +322,7 @@ const I18N = {
     fld_path: 'File', fld_offset: 'Offset', fld_limit: 'Lines',
     fld_edit_old: 'Old', fld_edit_new: 'New', fld_edit_n: 'Edit {n}',
     options: 'options', copy: '📋 copy text', copied: '✓ copied',
+    copy_block: 'Copy this code block', copied_block: 'Copied',
     line_s: 'line', line_p: 'lines', added_s: 'added', added_p: 'added',
     removed_s: 'removed', removed_p: 'removed', written_s: 'written', written_p: 'written',
     read_s: 'read', read_p: 'read', out_lines: '↩ {n} {lines} of output', res_lines: '↳ {n} {lines} in result',
@@ -869,6 +872,7 @@ function wrapPres(el) {
     w.appendChild(fadeBand('l'));         // what is already off to the LEFT
     w.appendChild(p);
     w.appendChild(fadeBand('r'));       // what is still to the RIGHT
+    w.appendChild(copyChip(p));         // LAST, so it rides over the band, not under it
     outPinX(p);
     // Not measurable here: like the tool boxes (see the MutationObserver that marks
     // freshly added bubbles), a box measured before it is in the document reports
@@ -884,6 +888,49 @@ function fadeBand(which) {
   i.className = 'tfade' + (which === 'l' ? ' l' : '');
   i.setAttribute('aria-hidden', 'true');          // the cue is chrome, never content
   return i;
+}
+
+// Two drawn glyphs, one button: the chip shows one, the other is the confirmation. Both
+// drawn (never emoji), stroke="currentColor", and both obey the phase rule: scale exactly 1
+// (viewBox side == the CSS size, 20) and with an ODD stroke-width of 1.5 every axis-aligned
+// stroke centre sits at a HALF-UNIT offset from the viewBox ORIGIN (rect x/y 7.5/2.5 and
+// 3.5/6.5). The copy glyph's ink box is centred by construction, not by eye: the ink spans
+// x 2.75…17.25 and y 1.75…18.25, so the mark is not parked low inside its box.
+const ICON_COPY = '<svg class="ic-copy" viewBox="0 0 20 20" width="20" height="20" fill="none' +
+  '" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"' +
+  ' aria-hidden="true"><rect x="7.5" y="2.5" width="9" height="11" rx="2"/>' +
+  '<rect x="3.5" y="6.5" width="9" height="11" rx="2"/></svg>';
+const ICON_DONE = '<svg class="ic-done" viewBox="0 0 20 20" width="20" height="20" fill="none' +
+  '" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"' +
+  ' aria-hidden="true"><path d="M4 10.5 8 14.5 16 5.5"/></svg>';
+
+// A code block is the one thing in the chat a reader wants OUT of it, and until now the
+// only door was the bubble's ⋯, which copies the WHOLE message — the block inside a wall of
+// prose. The chip is a child of the WRAPPER, never of the <pre>: an absolutely positioned
+// child of a scroller scrolls with it and would land in the middle of the block after one
+// sideways drag. It costs no layout and no line — the block's geometry is untouched, which
+// is what `tables` measures. pressAction, not onclick: on a phone the compatibility click
+// arrives later and would fire the confirmation a second time (AGENTS, kebab rules).
+function copyChip(pre) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'copycode';
+  b.dataset.state = 'copy';
+  b.innerHTML = ICON_COPY + ICON_DONE;
+  ariaLbl(b, 'copy_block');            // a NAME in an attribute: relabelChat re-bakes it
+  b.title = T('copy_block');
+  pressAction(b, () => {
+    copyText((pre.textContent || '').replace(/\n+$/, ''));
+    b.dataset.state = 'done';
+    ariaLbl(b, 'copied_block'); b.title = T('copied_block');
+    clearTimeout(b.__back);
+    b.__back = setTimeout(() => {      // the ✓ is a moment, not a state
+      if (!b.isConnected) return;
+      b.dataset.state = 'copy';
+      ariaLbl(b, 'copy_block'); b.title = T('copy_block');
+    }, 1600);
+  });
+  return b;
 }
 
 // ---------------------------------------------------------------- directory browser
