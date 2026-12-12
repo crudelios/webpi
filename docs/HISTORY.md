@@ -5341,3 +5341,43 @@ qualquer comando seguinte poder ser respondido), por isso o % pode mover-se no f
 bolha. Como vários `message_end` fecham depressa e as respostas podem cruzar-se no caminho de
 volta, `fetchStats` leva um número de sequência (`statsSeq`) e descarta a resposta mais velha
 que a última pergunta feita. Sem strings novas; verificação: tier `core`.
+
+## 2026-12-12 — reabrir a pagina a ler: o resync ja nao lanca o leitor ao fundo se nada e novo
+
+O utilizador: «por vezes tenho que fechar a página a ler a resposta. Quando reabro ele vai ver
+se há alguma coisa nova, não há nada, mas faz na mesma scroll para baixo de tudo.» O caminho
+era real: reabrir (visibility/pageshow, ou o tick dos 8 s) → a ligação está stale →
+`superviseSSE` → hello → `fullResync` → `sessionReady` → apaga o chat, redesenha e acaba em
+`forceScroll()` sem condição nenhuma — o lugar do leitor morria sempre, mesmo sem nada novo.
+
+A correcção reaproveita a ancora do `bulkSet` (a primeira bolha cuja base ainda está na
+janela), mas por INDICE entre `.msg`: o `chat.innerHTML = ''` destrói a referência. E um
+fingerprint da lista (`LAST_MSG_KEY` = sessao | contagem | ultimo ts:papel — o historial e
+append-only, por isso lista maior ou ultimo diferente É conteudo novo). O redesenho continua
+a acontecer sempre (e reconcilia o vivo como sempre); só o AMARRE (onde a pagina aterra) muda: leitor solto +
+nada novo → a bolha ancora volta ao lugar dela; preso ao fundo ou conteudo novo → `forceScroll`
+como antes. `syncOpenBubbles` corre depois e só reposiciona com `stickBottom`, que aqui fica
+false — a banda que abre é a do lugar devolvido, não a do fundo.
+
+**A sonda throwaway que prova as duas direccões** (cenario `scrollkeep`, 9 s, adicionado e
+revertido — não fica no harness): 30 pares de mensagens, leitor a 600 px do topo,
+`fullResync` com a MESMA historia → `stick=false`, mesma ancora, `dOff=0`, `gap=12083`;
+com +1 par → `gap=0`, `stick=true`, +2 bolhas. **A mutação que prova que morde:**
+`nothingNew = false` → o resync vazio lanca o leitor (`stick:true`, `top:12683`, `gap:0`) e
+a sonda diz PROBLEM com os numeros; reposto por `git checkout -- static/app.js` (commit feito
+antes), `git diff` limpo, sonda verde outra vez.
+
+**Verificação de regressão:** tier `core` 14/14 verde (93 s). `sel+pin+sep+bulk`: o
+`linha=false` do `sel` (dois toques numa caixa) e PRE-EXISTENTE — reproduce-se num
+`git archive HEAD` limpo (sem este diff) e o `sel` verde sozinho; a porta que este diff
+toca de facto no `sel` (`portas`, o `fullResync`) verde nas duas corridas. Familia conhecida
+de flake ligada ao predecessor (AGENTS).
+
+**Duas notas que ficaram para a historia:** (1) a bolha viva do fixture de arranque do
+harness (`resposta 0 …`, uitest.mjs linha 221) sobrevive ao `fullResync` por desenho e e
+reanexada no fim de cada redesenho — por isso a contagem de `.msg` da sonda e sempre +1;
+nao afecta a ancora (indice e deslocamento medidos so nas bolhas da janela). (2) LIMITACAO
+conhecida: se o sistema operativo MATAR a renderizador, reabrir e um carregamento novo —
+nao ha lugar em memoria para devolver e a pagina cai no fundo como sempre. Esta regra cobre
+o caso em que a pagina vive (bfcache/visibility), que e o «fechar a pagina» do telefone
+enquanto a app continua na memoria.

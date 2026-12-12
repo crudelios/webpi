@@ -669,6 +669,12 @@ page asks: `GET /api/live_turn`.
   handler yank the reader back down as soon as anything grows. Jumping to an older turn is
   an upward move in disguise. Arrival scrolls (message deltas, `scrollIntoView`, rolls)
   stay instant on purpose. The FABs and the jump use smooth `scrollTo`, never `forceScroll`.
+- **A resync that brings NOTHING new does not move an unpinned reader** (2026-12-12): the
+  `sessionReady` redraw keys the incoming `get_messages` list against `LAST_MSG_KEY` (session |
+  count | last ts:role — history is append-only) and, when it matches while `stickBottom` is
+  false, puts the reader's anchored bubble (the `bulkSet` anchor, by index: the wipe destroys
+  the element) back where it was instead of `forceScroll()`. New content, or a pinned reader,
+  still lands the bottom. The reopen-with-nothing-new complaint is the reason it exists.
 - A jump lands 24 px below the chat's top edge: a pinned bubble header sits at `top:10px`
   with a `--radius` plate tab above it, so landing flush parks the target's bar under that
   plate and the pulse points at a cut header.
