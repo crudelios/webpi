@@ -1388,16 +1388,6 @@ async function launch(cwd, session) {
   saveState({ cwd: r.cwd, session: r.sessionPath || null });
 }
 function sessionReady() {          // session launched and process alive
-  function fillModels(models) {
-    const sel = $('modelSel');
-    sel.innerHTML = '';
-    for (const m of models) {
-      const o = document.createElement('option');
-      o.value = m.provider + '/' + m.id;
-      o.textContent = `${m.provider}/${m.id}`;
-      sel.appendChild(o);
-    }
-  }
   function tryFocusInput() {
     // mouse/keyboard only: on mobile autofocus would summon the keyboard
     if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
@@ -1489,7 +1479,7 @@ function sessionReady() {          // session launched and process alive
     }).catch(() => {});
   });
   refreshState();
-  postCommand({type: 'get_available_models'}, r => { if (r.success) fillModels(r.data.models || []); });
+  fetchModels();
   postCommand({type: 'get_commands'}, r => { if (r.success) commands = r.data.commands || []; });
 }
 function refreshState() {
@@ -1616,6 +1606,47 @@ $('modelSel').onchange = () => {
     else flash(T('model_error'));
   });
 };
+
+// The model list is pi's snapshot: asked once when the session is ready, and it only
+// changes when a provider's credentials or the registered providers change (no RPC
+// forces a re-scan). It is re-asked around the select itself: FOCUS prefetches, and
+// the answer is applied when rebuilding is safe — now if the select is not focused,
+// or held and applied on BLUR if the dropdown is open (rebuilding <option>s under an
+// open popup can close it). The change guard in fillModels means an unchanged list
+// never touches the DOM, so the common open costs nothing and disturbs nothing.
+let modelsBusy = false;
+let modelsHeld = null;
+function fillModels(models) {
+  const sel = $('modelSel');
+  const want = models.map((m) => m.provider + '/' + m.id);
+  const have = [...sel.options].map((o) => o.value);
+  if (want.length === have.length && want.every((v, i) => v === have[i])) return;
+  const keep = sel.value;
+  sel.innerHTML = '';
+  for (const m of models) {
+    const o = document.createElement('option');
+    o.value = m.provider + '/' + m.id;
+    o.textContent = `${m.provider}/${m.id}`;
+    sel.appendChild(o);
+  }
+  if (keep && want.includes(keep)) sel.value = keep;   // the selection survives a rebuild
+}
+function fetchModels() {
+  if (modelsBusy) return;                       // one ask in flight is enough
+  modelsBusy = true;
+  postCommand({type: 'get_available_models'}, r => {
+    modelsBusy = false;
+    if (!r.success) return;
+    const models = r.data.models || [];
+    if (document.activeElement === $('modelSel')) { modelsHeld = models; return; }
+    modelsHeld = null;
+    fillModels(models);
+  });
+}
+$('modelSel').addEventListener('focus', fetchModels);
+$('modelSel').addEventListener('blur', () => {
+  if (modelsHeld) { const held = modelsHeld; modelsHeld = null; fillModels(held); }
+});
 // reasoning open by default; store the preference
 $('notifyDone').checked = localStorage.getItem('webpi:notify') !== '0';   // on by default
 $('notifyDone').onchange = () => {
