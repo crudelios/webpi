@@ -629,6 +629,10 @@ let LAST_STATS = null;               // last get_session_stats answer (same reas
 let statsSeq = 0;                    // fetchStats question number: an answer older than the
                                      // newest question asked is dropped (two message_ends close
                                      // fast and their answers can cross on the wire)
+let LAST_MSG_KEY = null;             // fingerprint of the message list the chat was last drawn
+                                     // from (session | count | last message ts:role). A resync
+                                     // whose answer matches it brought NOTHING new, so the redraw
+                                     // may keep the reader's place instead of the bottom.
 let liveAssistantEl = null, liveText = '';
 // The first history draw of a session, and the live things born before it (the doors, and
 // why nothing is buffered: AGENTS, "the live turn" and "a refresh parks live things").
@@ -1426,6 +1430,28 @@ function sessionReady() {          // session launched and process alive
       // an answer about a session the reader already left must not paint a number here.
       LAST_COMP = comp == null ? null : { key: activeSession || activeCwd, n: comp };
       if (LAST_STATS) paintStats(LAST_STATS);   // the line already on screen gains its parenthesis
+      // The reader's place, when they were mid-conversation (not pinned): a resync that
+      // brings NOTHING new must not throw them to the bottom (asked 2026-12-12 — closing
+      // the page mid-read and reopening scrolled «para baixo de tudo» anyway). The anchor
+      // is the first bubble whose bottom is still in the window — the SAME anchor bulkSet
+      // uses — kept as its index among .msg, because the wipe below destroys the element.
+      const wasPinned = stickBottom;
+      let anchorIdx = -1, anchorOff = 0;
+      if (!wasPinned) {
+        const crA = chat.getBoundingClientRect();
+        const listA = [...chat.querySelectorAll('.msg')];
+        for (let i = 0; i < listA.length; i++) {
+          const b = listA[i].getBoundingClientRect();
+          if (b.bottom > crA.top + 1) { anchorIdx = i; anchorOff = b.top - crA.top; break; }
+        }
+      }
+      // «nothing new» = the same message list this chat was last drawn from. pi's history
+      // is append-only, so a longer list or a different last message IS new content.
+      const lastM = msgs.length ? msgs[msgs.length - 1] : null;
+      const msgKey = (activeSession || activeCwd || '') + '|' + msgs.length + '|'
+                   + (lastM ? (lastM.timestamp || 0) + ':' + (lastM.role || '') : '');
+      const nothingNew = msgKey === LAST_MSG_KEY;
+      LAST_MSG_KEY = msgKey;
       HIST_CARDS.clear(); HIST_ORPHANS.clear();   // ids must not cross sessions
       chat.innerHTML = '';
       // the wipe detached a busy line raised before the history arrived; take it out
@@ -1449,7 +1475,20 @@ function sessionReady() {          // session launched and process alive
                                      // the answer already said (restoreLiveTurn). One owner:
                                      // the redraw, not launch/fullResync, so a retry of a
                                      // failed get_messages cannot spend the question.
-      forceScroll();
+      // Where the redraw lands: the bottom when the reader was pinned OR real new content
+      // arrived (the normal chat behaviour); otherwise, when they were mid-conversation and
+      // this draw carried the same history, the anchored bubble goes back where it was — a
+      // resync must not become a jump. syncOpenBubbles runs after and re-opens the band at
+      // wherever this left the scroll (it only re-pins when stickBottom, which is false here).
+      if (wasPinned || !nothingNew || anchorIdx < 0) forceScroll();
+      else {
+        const elA = [...chat.querySelectorAll('.msg')][anchorIdx];
+        if (elA) {
+          const nowA = elA.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+          stickBottom = false;
+          chat.scrollTop += (nowA - anchorOff);
+        } else forceScroll();
+      }
       // the redraw painted history closed: the tail bubble (and whatever is on
       // screen) goes back to the open look the live chat had, and a tool call
       // still waiting for its result goes back to running
