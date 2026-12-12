@@ -5329,3 +5329,15 @@ vermelho em `hoverWashOk`.
 estava em *commit*). Salvou-a um `cp` para `/tmp` tirado antes da mutação. A regra do
 `AGENTS.md` está certa e está mais afiada do que estava: *ou se faz commit do que se vai
 mutilar, ou se repõe a mutilação por texto exacto* — `git checkout` não é uma das duas.
+
+## 2026-12-12 — as números da sidebar (`#stats`) passam a seguir cada mensagem, não só o fim do turno
+
+O utilizador pediu: o % de contexto «só é actualizada no final da tua resposta». Era exacto —
+`fetchStats()` (`get_session_stats`) só corria dentro de `refreshState()`, e essa só é chamada
+no arranque, no `agent_settled` (o turno inteiro), no retry offline e na troca de modelo.
+Agora `onMessageEnd` também pergunta, para mensagens `assistant`/`toolResult`: o usage é um
+facto **por mensagem** (o pi persiste a entrada logo a seguir a emitir `message_end`, antes de
+qualquer comando seguinte poder ser respondido), por isso o % pode mover-se no fim de cada
+bolha. Como vários `message_end` fecham depressa e as respostas podem cruzar-se no caminho de
+volta, `fetchStats` leva um número de sequência (`statsSeq`) e descarta a resposta mais velha
+que a última pergunta feita. Sem strings novas; verificação: tier `core`.

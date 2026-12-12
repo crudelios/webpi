@@ -626,6 +626,9 @@ let streaming = false;
 let LAST_ST = [false, null, null];   // last updateStatus args (for live language switching)
 let LAST_STATS = null;               // last get_session_stats answer (same reason: those
                                      // two lines of session numbers are words WE draw)
+let statsSeq = 0;                    // fetchStats question number: an answer older than the
+                                     // newest question asked is dropped (two message_ends close
+                                     // fast and their answers can cross on the wire)
 let liveAssistantEl = null, liveText = '';
 // The first history draw of a session, and the live things born before it (the doors, and
 // why nothing is buffered: AGENTS, "the live turn" and "a refresh parks live things").
@@ -1554,8 +1557,9 @@ function refreshState() {
   });
 }
 function fetchStats() {
+  const seq = ++statsSeq;
   postCommand({type: 'get_session_stats'}, r => {
-    if (!r.success) return;
+    if (!r.success || seq < statsSeq) return;   // a newer question was asked: this answer is older
     LAST_STATS = r.data;                // the words here are chrome we draw: kept so a
     paintStats(LAST_STATS);             // language swap re-says them without asking pi
     $('modelSection').style.display = '';
@@ -4685,6 +4689,12 @@ function onMessageEnd(e) {
           }
         }
       }
+      // The sidebar's numbers (tokens in/out · context %) used to wait for
+      // agent_settled — the WHOLE turn. Usage is a per-MESSAGE fact: pi persists the
+      // entry (and so the stats) synchronously right after emitting message_end, before
+      // the browser's next command could even be answered, so asking here paints the %
+      // at the end of every bubble's message, not only at the end of the turn.
+      if (m && (m.role === 'assistant' || m.role === 'toolResult')) fetchStats();
       // a message that ends mid-turn leaves the screen quiet (pi is thinking,
       // the next call is being built): re-raise the line — showBusy's grace
       // window is what keeps fast turns from ever seeing it

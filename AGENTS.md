@@ -906,7 +906,9 @@ page asks: `GET /api/live_turn`.
   wrapped**, same string in its `title`, painted by `renderSessions()` next to the count,
   10 px of room below; `#stats` (tokens · context) lives in the active-session section
   after `.actions`, hidden by the same rule as the section (a token count of a session that
-  is not running is a number that lies). **Its two labels are chrome**: capital, at the app's
+  is not running is a number that lies), and its numbers are re-asked at **every**
+  assistant/toolResult `message_end` — usage is a per-message fact, so the % moves with each
+  bubble, not only at `agent_settled` (2026-12-12). **Its two labels are chrome**: capital, at the app's
   ONE bold step (`600`, never the UA's 700), the number beside them staying plain `400`, and the
   space between label and number is a **text node** — two nodes without it copy «Tokens:1.1M».
   Guard: `nav`'s `stLbl`/`stLblW`, which compare the weight with what `app.css` declares. `#sessCount` is a **separate node** from the
