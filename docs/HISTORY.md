@@ -5381,3 +5381,29 @@ conhecida: se o sistema operativo MATAR a renderizador, reabrir e um carregament
 nao ha lugar em memoria para devolver e a pagina cai no fundo como sempre. Esta regra cobre
 o caso em que a pagina vive (bfcache/visibility), que e o «fechar a pagina» do telefone
 enquanto a app continua na memoria.
+
+## 2026-12-13 — serviço systemd de utilizador: `pi_bin` com nome nu vira «no such file or directory: pi»
+
+Relato de campo: o utilizador instalou o webpi como serviço `systemctl --user` e passou a ver
+«no such file or directory: pi» na UI, mesmo «com o serviço desligado» e no arranque manual
+`./webpi.sh start`. Três factos verificados:
+
+1. **O serviço nunca tinha parado.** `systemctl --user is-active` = active e a porta 8730
+   pertencia ao python3 do serviço; o arranque manual das 15:25:29 morreu com
+   `OSError: [Errno 98] Address already in use` (fim do `webpi.log`) — o browser continuava
+   a falar com a instância do serviço o tempo todo. Serviço e `webpi.sh start` partilham a
+   porta 8730: ou um ou o outro (`systemctl --user disable --now webpi` para o manual).
+2. **A causa do erro:** o `config.json` trazia `"pi_bin": "pi"` (nome nu) e o `load_config`
+   resolve-o com `shutil.which()` **no PATH do processo que arranca**. Um unit de utilizador
+   systemd recebe um PATH mínimo, sem `~/.pi/agent/bin`: o journal mostra
+   `webpi listening … (pi: pi)` (o `which` caiu no nome nu) e cada `POST /api/launch`
+   (todos os `400` do journal) fez `Popen(["pi", …])` → `FileNotFoundError`.
+3. **A correcção:** caminho absoluto no `config.json`
+   (`/home/zepedro/.pi/agent/bin/pi`) — serve o manual e o serviço, porque `shutil.which`
+   sobre um caminho absoluto devolve-o tal como está — e `systemctl --user restart webpi`.
+   O journal passou a dizer `webpi listening … (pi: /home/zepedro/.pi/agent/bin/pi)` e uma
+   reprodução do `Popen` do bridge (stdin fechado, `wait`) sai com código 0.
+
+Regra que fica: sob systemd, um executável com nome nu no config depende do PATH do unit —
+caminho absoluto no `config.json`, ou `Environment=PATH=…` no unit. O exemplo
+`webpi.service.example` ganhou a nota correspondente.

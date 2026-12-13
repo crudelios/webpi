@@ -296,7 +296,10 @@ set as a token no scenario matches — `core+windows` silently ran one scenario)
   `setsid nohup bash -c 'sleep 10; ./webpi.sh restart' &`, end your reply *before* the
   sleep expires, and tell the user the session reconnects itself. If deployed as a
   systemd user unit (`webpi.service.example`), stop with `systemctl --user`, not
-  `webpi.sh stop` (the unit resurrects the process).
+  `webpi.sh stop` (the unit resurrects the process). The unit runs on a minimal
+  PATH: `pi_bin` in `config.json` must be an absolute path or the bridge launch
+  dies with `FileNotFoundError` (2026-12-13, HISTORY); the service and
+  `webpi.sh start` share port 8730 — one or the other, never both.
 
 ### Security guards (do not weaken while «simplifying»)
 

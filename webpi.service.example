@@ -7,6 +7,12 @@
 #   loginctl enable-linger $USER    # start at BOOT, even without a login
 #
 # Logs: journalctl --user -u webpi -f   (webpi.log/old_logs stay unused)
+#
+# NOTE: a user unit gets a MINIMAL PATH. If config.json keeps "pi_bin": "pi"
+# (a bare name), the bridge launch fails with «no such file or directory: pi».
+# Put the absolute path in config.json (recommended — it works for manual
+# starts too), or add an Environment=PATH=… line below that includes the
+# directory holding pi (e.g. %h/.pi/agent/bin).
 [Unit]
 Description=webpi — browser UI for the pi coding agent
 After=network.target

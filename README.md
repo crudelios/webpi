@@ -68,6 +68,10 @@ from this folder, never a blind `pkill`.
 Start at boot on Linux, without root: copy `webpi.service.example` to
 `~/.config/systemd/user/webpi.service`, adjust the paths, then
 `systemctl --user enable --now webpi` and `loginctl enable-linger $USER`.
+The unit runs on a minimal PATH, so point `pi_bin` in `config.json` at the
+executable's absolute path — a bare `pi` only resolves from a shell whose
+PATH has it. The service and `./webpi.sh start` share port 8730: run one
+or the other (`systemctl --user disable --now webpi` to go back to manual).
 
 On Windows: `webpi.bat start` (same verbs). Point `pi_bin` in `config.json` at a
 real executable — the npm `pi` shim is a `.cmd`, which `subprocess` cannot spawn.
