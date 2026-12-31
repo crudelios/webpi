@@ -5407,3 +5407,60 @@ Relato de campo: o utilizador instalou o webpi como serviço `systemctl --user` 
 Regra que fica: sob systemd, um executável com nome nu no config depende do PATH do unit —
 caminho absoluto no `config.json`, ou `Environment=PATH=…` no unit. O exemplo
 `webpi.service.example` ganhou a nota correspondente.
+
+## 2026-12-31 — `pre`: highlight.js com a paleta do VS Code Dark+
+
+Pedido do utilizador: o bloco ````diff` deve continuar a mostrar diff e os restantes blocos de
+código deviam ter cores, idealmente como no Visual Studio Code Dark. A lib permitida foi
+obtida do npm como `@highlightjs/cdn-assets` **11.13.0**; o ficheiro vendorizado é o
+`highlight.min.js` oficial, copiado byte a byte (`sha256` `06304a5d…92aba`, tarball
+`sha512` registado em `tools/vendor.json`). Não há CDN nem uma dependência de build.
+
+`renderMd()` chama `highlightBlocks()` depois de `DOMPurify.sanitize()` e antes de
+`wrapTables()`/`wrapPres()`. Só fences com uma linguagem conhecida são passadas ao
+`highlightElement()`; blocos sem rótulo ficam texto simples. A deteção automática across
+as 36 grammars da build common seria repetida em cada delta de streaming e poderia pintar
+diagramas como outra linguagem. O highlighter escapa o `textContent` antes de escrever os
+seus spans; o teste com HTML-looking source confirma que não cria elementos.
+
+A paleta VS Code Dark+/Monaco dark vive em `app.css`, não no CSS genérico do highlight.js:
+o tema da biblioteca também mudaria padding, fundo e scroll, enquanto a geometria atual do
+`.prebox`, as bandas e o chip de cópia são da aplicação. Diff usa verde para additions,
+vermelho para deletions, azul para os headers e roxo para o meta. O botão de cópia continua
+a ler `pre.textContent`, pelo que os spans não mudam o payload.
+
+`static/sw.js` passou a `webpi-shell-v6` e inclui a nova lib em `ASSETS`; `index.html` e o
+probe `net` foram atualizados em conjunto. O `pageReady` do harness passou a tratar o
+intervalo de reload antes da execução do `app.js` como `loading`, em vez de transformar um
+`ReferenceError` transitório de `streaming` num PAGE-ERR.
+
+Verificação re-executável:
+
+- `python3 tools/vendorcheck.py`: 4 ficheiros, 0 problemas; `node tools/check_i18n.mjs`: OK.
+- `node tools/uitest.mjs --scenario tables`: **14 s**, OK — JS e diff com as cores medidas,
+  texto preservado, HTML escapado, fallback em texto simples, scroll/nested e cópia intactos.
+- `node tools/uitest.mjs --scenario net`: **25 s**, OK — cache v6 com 7 ficheiros da shell + 2 ícones.
+- Mutação: remover temporariamente `highlightBlocks(el);` fez `syntaxOk=false` e o cenário
+  `PROBLEM`; a linha foi reposta por texto exato e o teste verde foi repetido.
+- `node tools/uitest.mjs --scenario all`: **310 s**, **28/28 OK**, sem `PROBLEM` nem
+  `PAGE-ERR` na corrida final.
+
+Custos re-medidos: `tables` 13→**14 s** (o novo probe e o seu wait), `all` 309→**310 s**;
+o resumo e o rodapé do harness foram atualizados.
+
+## 2026-12-31 — fundo das linhas de diff, como no Edit
+
+O utilizador pediu um fundo nas linhas de addition/deletion de um fence `diff`, como no
+diff do Edit (imagem de referência). Os spans do highlight.js são inline por omissão, logo
+o background inicial cobria apenas os glyphs. A solução fica em `app.css`: o `code` do diff
+é `inline-block` com `width:max-content` e `min-width:100%`; cada addition/deletion é
+`inline-block` com `width:100%`. Assim todas as linhas partilham a largura da linha mais
+longa do diff, e o fundo continua a cobrir a janela depois de um scroll lateral. As cores
+são as mesmas do Edit: addition `#12301f`, deletion `#391b1b`.
+
+O probe `tables` agora inclui uma addition longa e uma deletion curta. Medido a 390 px:
+`clientWidth=311`, `scrollWidth=1306`; ambas as faixas ficaram com 1284 px, cobrindo o
+conteúdo visível no início (`left=36`, `right=325`) e no fim (`scrollLeft=995`). O texto e
+a cópia permaneciam intactos, e o scroll lateral foi exercitado. `tables+drawer`: **25 s, OK**.
+A mutação de remover apenas os dois backgrounds fez `syntaxOk=false`; foram repostos por
+texto exato e `tables+drawer` repetido verde.

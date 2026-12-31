@@ -828,6 +828,45 @@
     .md .prebox > .copycode::before { content: ''; position: absolute; inset: -9px; }
   }
   .md pre code { background: none; border: none; padding: 0; }
+  /* highlight.js tokens, using the VS Code Dark+ / Monaco dark palette. The
+     stock highlight.js themes also paint pre/code and add padding or a second
+     scroller; this app owns that geometry, so only the token colours live here. */
+  .md pre code.hljs { color: #d4d4d4; }
+  .md pre .hljs-comment, .md pre .hljs-quote { color: #6a9955; }
+  .md pre .hljs-keyword, .md pre .hljs-selector-tag, .md pre .hljs-literal,
+  .md pre .hljs-name, .md pre .hljs-tag { color: #569cd6; }
+  .md pre .hljs-built_in, .md pre .hljs-type, .md pre .hljs-title.class_ { color: #4ec9b0; }
+  .md pre .hljs-title, .md pre .hljs-title.function_ { color: #dcdcaa; }
+  .md pre .hljs-string, .md pre .hljs-template-tag { color: #ce9178; }
+  .md pre .hljs-number { color: #b5cea8; }
+  .md pre .hljs-regexp { color: #d16969; }
+  .md pre .hljs-attr, .md pre .hljs-attribute, .md pre .hljs-variable,
+  .md pre .hljs-template-variable, .md pre .hljs-params { color: #9cdcfe; }
+  .md pre .hljs-symbol, .md pre .hljs-bullet, .md pre .hljs-link { color: #4fc1ff; }
+  .md pre .hljs-meta, .md pre .hljs-doctag { color: #c586c0; }
+  .md pre .hljs-selector-id, .md pre .hljs-selector-class,
+  .md pre .hljs-selector-attr, .md pre .hljs-selector-pseudo { color: #d7ba7d; }
+  .md pre .hljs-addition { color: #b5cea8; }
+  .md pre .hljs-deletion { color: #f44747; }
+  .md pre .hljs-emphasis { font-style: italic; }
+  .md pre .hljs-strong { font-weight: 600; }
+  /* diff file headers are comments in highlight.js's grammar; in a diff fence
+     they are headers, not prose comments, so give them the VS Code blue. */
+  .md pre code.language-diff .hljs-comment { color: #569cd6; }
+  .md pre code.language-diff .hljs-meta { color: #c586c0; }
+  /* Paint whole changed lines, not just their glyphs. The diff code box is as
+     wide as its longest line (and at least the visible window), so every
+     addition/deletion span can use width:100%: short lines keep their
+     background across the whole scrollable row, including after a sideways drag. */
+  .md pre code.language-diff {
+    display: inline-block; width: max-content; min-width: 100%;
+  }
+  .md pre code.language-diff .hljs-addition,
+  .md pre code.language-diff .hljs-deletion {
+    display: inline-block; width: 100%;
+  }
+  .md pre code.language-diff .hljs-addition { background: #12301f; }
+  .md pre code.language-diff .hljs-deletion { background: #391b1b; }
   .md blockquote { border-left: 3px solid var(--border); margin: .4em 0; padding: .1em .8em; color: var(--muted); }
   .md table { border-collapse: collapse; margin: 0; font-size: 13px; }
   /* A table is the one markdown block that cannot be wrapped into the bubble's width:

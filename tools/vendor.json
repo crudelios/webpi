@@ -24,6 +24,17 @@
       "version_in_file": true
     },
     {
+      "local": "static/vendor/highlight.min.js",
+      "package": "@highlightjs/cdn-assets",
+      "version": "11.13.0",
+      "npm_file": "highlight.min.js",
+      "sha256": "06304a5de1d3fa5b5d4029e6036b083d061e9f023f27e1ee9cc03a504fa92aba",
+      "tarball_sha512": "MLjGCvvXhQmBPuCFA0UWl7FGwL8mAsHASG6XJ2PdEq2ZGy/bVwEZRejnUIWzvfbtxUFR0ULNYU0jaw6pHjYJPg==",
+      "verified": "2026-12-31",
+      "note": "the official precompiled browser build with the common languages, copied byte for byte from the npm tarball. The VS Code Dark+ token palette is app CSS, not a modified vendor file.",
+      "version_in_file": true
+    },
+    {
       "local": "static/vendor/diff.min.js",
       "package": "diff",
       "version": "5.2.0",

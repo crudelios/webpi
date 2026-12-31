@@ -29,7 +29,7 @@ browser ⇄ HTTP/SSE ⇄ server.py ⇄ stdin/stdout JSONL ⇄ pi --mode rpc
   installs. The front-end is three files — `static/index.html`, `static/app.js`,
   `static/app.css` — shipped as they are, no build step.
 - **100% offline**: every library is vendored in `static/vendor/` (marked, DOMPurify,
-  jsdiff). No CDN link, no `fetch()` to anywhere but the local server. The **one written
+  jsdiff, highlight.js). No CDN link, no `fetch()` to anywhere but the local server. The **one written
   exception** is web push (`server.py` → the push service): nothing else may ever call out.
 - **Bind to 127.0.0.1 only.** Remote access is by SSH tunnel, never by exposing the port.
   The tunnel is not just a pipe: it *manufactures a loopback origin*, and `http://localhost`
@@ -154,7 +154,7 @@ not a promise:
 | scenario | s | guards |
 |---|---|---|
 | order 6 · merge 6 · tail 6 · lang 6 · write 6 · real 6 · pin 6 · named 6 | 6 | bubble interleaving · one card per call+result · tail bubble spared · relabelling · output-box caps · real session shapes · a new session's own file name, adopted from `get_state` |
-| tables 13 | 13 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a column is never wider than the scroller's own window (`--cellmax` IS its `clientWidth`; a nested table caps by ITS window, 292 not 313) · the cap follows the window across a tier change (the `#chat` width door re-writes it: 661 at 1200, prose back to 2 lines) · what is not code wraps, and a token with no spaces is broken · a cell that is all code is exempt, stays one line, and its ink never reaches the neighbouring column · a cell mixing prose with code is NOT exempt · the table's sideways band: painted at the right edge, flush, box height, off at the end with the left one riding, and its width IS the ramp `fadeRampX()` divides by · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it · the code block's copy chip: one per wrapper, glyph at scale 1, outside the scroller, its tap copies the `<pre>` and only once, and the ✓ is a moment |
+| tables 14 | 14 | a markdown table's scroller: the wrapper scrolls, the table keeps its natural width, a small one still fills the bubble, the page never grows sideways · a column is never wider than the scroller's own window (`--cellmax` IS its `clientWidth`; a nested table caps by ITS window, 292 not 313) · the cap follows the window across a tier change (the `#chat` width door re-writes it: 661 at 1200, prose back to 2 lines) · what is not code wraps, and a token with no spaces is broken · a cell that is all code is exempt, stays one line, and its ink never reaches the neighbouring column · a cell mixing prose with code is NOT exempt · the table's sideways band: painted at the right edge, flush, box height, off at the end with the left one riding, and its width IS the ramp `fadeRampX()` divides by · a code block scrolls sideways, one line per line of code, with the cut-off band riding its scroll · the band is narrow and its solid part is at most half of it, and the CSS width IS the ramp the JS divides by · the same two blocks when markdown NESTS them (a fence under a list item): each keeps its scroller and one bad block no longer eats the turns after it · the code block's copy chip: one per wrapper, glyph at scale 1, outside the scroller, its tap copies the `<pre>` and only once, and the ✓ is a moment |
 | resume 9 · shell 8 · sep 10 | 8–10 | adopt a running tool after a redraw · tool args as typed · the «cut off here» cue |
 | lazy 11 · composer 12 · sel 13 | 11–13 | lazy bodies + one scroll per batch · composer wiring · selection: chrome is not text (both sides of the pair), a selection never leaves its TURN, the handle owns the finger against the drawer, double-tap in a box = one line, and the doors that end a selection |
 | drawer 17 · compact 17 · windows 19 · resync 21 · reload 22 · side 34 · favs 28 · net 25 | 16–34 | the drawer gestures (both swipes, the snap-back, the tap after a drag, a table AND a code block keeping their own sideways drag) · frontier/compaction · two windows, one pi: the prompt echo, its images, the sender ignoring its own, pi's stream reaching every window · the re-anchor dedupe · parking & the fold · the link, offline, wake lock · the sidebar's collapse tiers, its roll, and what a folder change lands on — a PAIR at BOTH tiers: a dirs section taller than the panel's window lines the «Diretório atual» caption up, one that fits leaves the scroll exactly where it was (the painted box, not rows × row-height) — plus the ✕ winning a real press wherever it passes, and the current-folder LINE opening its own editor without the row growing (Esc / a press outside / navigating close it) · the reader's favourite folders are the SERVER's list, one row per favourite (mark + path + ✕), EVERY folder row carrying its own star (a real tap writes config.json and never opens the folder), a favourite navigates, an ✕ removes the star not the folder, the three kinds of row painting at one height, and none means no caption |
@@ -162,7 +162,7 @@ not a promise:
 
 - `python3 tools/vendorcheck.py` verifies that every file in `static/vendor/` still equals the
   npm artifact recorded in `tools/vendor.json` (package, version, the file inside the tarball,
-  the sha256 we ship, the tarball's sha512, the date compared). The three vendored libraries
+  the sha256 we ship, the tarball's sha512, the date compared). The four vendored libraries
   are this app's whole third-party surface, and a hand-edit to a minified file is invisible in
   a diff and un-auditable afterwards. Making a NEW record stays deliberately a human act —
   download, compare, write down what was compared. jsdiff's version is nowhere in the repo and
@@ -206,7 +206,7 @@ not a promise:
   gained its copy chip (`tables` 10→13 s — the chip half: one chip per wrapper, glyph at scale 1,
   outside the scroller, a real tap copies the `<pre>`'s own text exactly once, the ✓ is a moment,
   the name is re-labelled; `all` re-measured at **309 s**, 28/28 green, same 28 guards):
-  **`core` = 93 s (14 guards), `all` = 309 s (28 guards), one
+  **`core` = 93 s (14 guards), `all` = 310 s (28 guards), one
   `area` scenario ≈ 6–38 s.**
   A mistyped name aborts at once with the list of real ones (an empty run reads as «all
 good»); a **tier** name inside a `+` list expands to its members (it used to sit in the
@@ -339,7 +339,7 @@ its own offline state — never an offline conversation. Three rules carry it:
   forever. The cache only answers when the network *fails*.
 - The fetch listener returns at once for a non-GET and for anything under `/api/`: an
   intercepted `EventSource` is a killed `EventSource`, and `/api/*` is pi. Only `CACHEABLE`
-  is written back — the six shell files (`ASSETS`) **plus the two images a banner asks for**
+  is written back — the seven shell files (`ASSETS`) **plus the two images a banner asks for**
   (`NOTE_ICONS`: `icon-192.png`, `badge-96.png`) — and nothing of pi's is ever stored.
   A miss stays a miss (`Response.error()`): serving HTML where a PNG was asked for is how a
   quiet feature grows a weird bug. `--scenario net` requires the cache to hold exactly the
@@ -570,6 +570,8 @@ page asks: `GET /api/live_turn`.
   gradient ending in plain `transparent` interpolates through black and reads as a darker
   sliver. Add the pair whenever you add a bubble colour.
 
+- **Syntax highlighting follows the fence language explicitly** (`highlightBlocks()`): labelled fences such as `js` and `diff` use the vendored highlighter; unlabelled blocks stay plain because auto-detection is expensive on streaming redraws and mis-paints diagrams (HISTORY 2026-12-31).
+- **Markdown diff additions/deletions paint the whole scrollable row**: the diff `code` is sized to its longest line and each span uses `width:100%`, so short lines keep their background after a sideways drag (HISTORY 2026-12-31).
 - **A markdown code block scrolls sideways, it never wraps** (`wrapPres()`): `pre-wrap` destroys the
   shape it draws — measured, 5 lines of code gave a box **241 px** tall with the tail unreachable and
   `scrollWidth == clientWidth` (nothing to scroll); with `pre`, **112 px** and 1746 px of room. The

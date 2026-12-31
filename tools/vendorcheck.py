@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vendorcheck.py — the three vendored libraries are the app's whole dependency list.
+"""vendorcheck.py — the four vendored libraries are the app's whole dependency list.
 
 `static/vendor/` is the entire third-party surface of this app (AGENTS, "100 %
 offline"), and it is served as it is: nothing rebuilds it, nothing fetches it. So the

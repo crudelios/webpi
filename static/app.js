@@ -800,10 +800,26 @@ function postCommand(cmd, handler) {
 function renderMd(el, text) {
   if (window.marked && window.DOMPurify) {
     el.innerHTML = DOMPurify.sanitize(marked.parse(text));
+    highlightBlocks(el);
     wrapTables(el);
     wrapPres(el);
   } else {
     el.textContent = text;
+  }
+}
+
+// Highlight only fences whose language is explicit. highlightElement() would
+// auto-detect an unlabelled block across every bundled grammar: expensive on
+// every streaming delta, and likely to paint a diagram as the wrong language.
+// DOMPurify has already sanitized marked's HTML; highlight.js escapes textContent
+// again when it writes its own spans, so generated markup stays safe.
+function highlightBlocks(el) {
+  if (!window.hljs) return;
+  for (const code of el.querySelectorAll('pre code')) {
+    const langClass = [...code.classList].find(c => c.startsWith('language-'));
+    if (!langClass) continue;
+    const language = langClass.slice('language-'.length);
+    if (window.hljs.getLanguage(language)) window.hljs.highlightElement(code);
   }
 }
 

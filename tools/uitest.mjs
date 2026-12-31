@@ -183,7 +183,9 @@ const ev = async (expr, why) => {
 async function pageReady(tag) {
   let good = 0;
   for (let i = 0; i < 40; i++) {
-    const st = await ev(`typeof chat + '|' + document.readyState + '|' + (streaming ? 'busy' : 'idle')`);
+    // During a reload the app script may not have executed yet; reading its
+    // top-level let bindings then is a loading state, not a page exception.
+    const st = await ev(`(() => { try { return typeof chat + '|' + document.readyState + '|' + (streaming ? 'busy' : 'idle'); } catch { return 'loading'; } })()`);
     if (st === 'object|complete|idle') {           // a reload scheduled by an
       if (++good >= 3) return true;                // earlier scenario can still land
     } else { good = 0; if (i === 0) console.log(`  (${tag}: page not ready (${st}) — waiting for the reload to land)`); }
@@ -2095,7 +2097,7 @@ if (want("net")) {
       ? (await (await caches.open(shellName)).keys()).map(r => new URL(r.url).pathname) : [];
     const cachedShell = ['/', '/static/app.js', '/static/app.css',
       '/static/vendor/marked.umd.js', '/static/vendor/purify.min.js',
-      '/static/vendor/diff.min.js'].every(p => shellSet.indexOf(p) !== -1);
+      '/static/vendor/diff.min.js', '/static/vendor/highlight.min.js'].every(p => shellSet.indexOf(p) !== -1);
     // the banner's own two images belong in this cache. Measured with a throwaway
     // CDP probe (a sandbox whose worker acks every same-origin GET its fetch
     // listener sees): a showNotification asks for icon-192.png and badge-96.png
@@ -2105,7 +2107,7 @@ if (want("net")) {
     const cachedBanner = BANNER.every(p => shellSet.indexOf(p) !== -1);
     // /api is never cached (that would be caching pi's answers), and neither is
     // any OTHER icon or the manifest: the offline cache stays at the shell plus
-    // the banner, ~291 KB
+    // the banner
     const leaked = shellSet.filter(p =>
       p.indexOf('/api/') === 0
       || (/\.(png|svg|webmanifest)$/.test(p) && BANNER.indexOf(p) === -1));
@@ -2215,7 +2217,7 @@ if (want("net")) {
   // for in the first place)
   const wr = q.workerRev || {};
   const revOk = !!revM && wr.rev === revM[1] && wr.shell === of_.shellName
-    && wr.total >= 8 && wr.cached === wr.total;
+    && wr.total >= 9 && wr.cached === wr.total;
   const okOffline = of_.cachedShell === true && Array.isArray(of_.leaked) && of_.leaked.length === 0 &&
     of_.panelShown === true && of_.noReloadLoop === true && of_.barOffline === true &&
     of_.draftSurvived === true && of_.panelGoneAfterRetry === true && of_.offlineFlag === false &&
@@ -2258,7 +2260,7 @@ if (want("net")) {
   console.log(`  install metas : standard mobile-web-app-capable ${metas.std}, apple- variant ${metas.apple}, status-bar ${metas.statusbar}, manifest ${metas.manifest}, theme-color ${metas.theme} (want the two capable ones true — both, not one)`);
   console.log(`  named controls: #enterMode labels ${metas.selLabels} (want ≥1); tool summary names itself by ${metas.sumName && metas.sumName.refs} refs inside itself: ${metas.sumName && metas.sumName.inside}, decorative icon hidden ${metas.sumName && metas.sumName.glyphHidden}, ⋯ has a name ${metas.sumName && metas.sumName.kebabNamed}`);
   console.log(`                                    : aria-labelledby=${JSON.stringify(metas.sumName && metas.sumName.raw)} → ${JSON.stringify(metas.sumName && metas.sumName.resolved)}; summary html ${JSON.stringify(metas.sumName && metas.sumName.sumHtml)}`);
-  console.log(`  offline shell : cache "${of_.shellName}" holds the 6 shell files ${of_.cachedShell} + the banner images ${of_.cachedBanner} (NOTE_ICONS ${JSON.stringify(noteList)}, the banner asks for ${JSON.stringify(bannerImgs)}); nothing from /api or the other icons leaked in ${JSON.stringify(of_.leaked)} (want [])`);
+  console.log(`  offline shell : cache "${of_.shellName}" holds the 7 shell files ${of_.cachedShell} + the banner images ${of_.cachedBanner} (NOTE_ICONS ${JSON.stringify(noteList)}, the banner asks for ${JSON.stringify(bannerImgs)}); nothing from /api or the other icons leaked in ${JSON.stringify(of_.leaked)} (want [])`);
   console.log(`  worker revision: the page asked its own worker → ${JSON.stringify(wr)} (want rev ${JSON.stringify(revM && revM[1])}, the same cache name, every file warm)`);
   console.log(`  manifest icons : ${manSrcs.length} declared, todos existem ${manSrcs.every(s => existsSync(path.join(ROOT, s.replace(/^\//, ""))))}, tem monochrome ${man.icons && man.icons.some(i => i.purpose === "monochrome")}, e as imagens do banner estão todas declaradas ${bannerImgs.concat(noteList).every(p => manSrcs.indexOf(p) !== -1)} (${JSON.stringify([...new Set(bannerImgs.concat(noteList))])}) (want 8+/true/true/true — an undeclared icon is a file Chrome never holds for the app)`);
   console.log(`  offline chat  : panel in an empty chat ${of_.panelShown} ${JSON.stringify(of_.panelText)}, label of the button starts capitalized ${of_.retryCaps}, bar offline ${of_.barOffline}, and NO reload loop ${of_.noReloadLoop}; the button is a soft retry — draft kept ${of_.draftSurvived}, panel cleared ${of_.panelGoneAfterRetry}, offline flag back to ${of_.offlineFlag}; a chat already on screen is kept ${of_.keptChat} and never covered ${of_.noPanelOverChat} (all want true)`);
@@ -2836,7 +2838,7 @@ if (want("tables")) {
   const chipSetup = await ev(`(async () => {
     const wait = (n) => new Promise(r => setTimeout(r, n));
     const NL = String.fromCharCode(10), BT = String.fromCharCode(96);
-    const e = addMsgMd('assistant', '', BT.repeat(3) + NL
+    const e = addMsgMd('assistant', '', BT.repeat(3) + 'js' + NL
       + 'function wrapPres(el) {' + NL
       + '  for (const p of el.querySelectorAll("pre")) {' + NL
       + '    const w = document.createElement("div");' + NL
@@ -2916,6 +2918,96 @@ if (want("tables")) {
   console.log(`    tap: ${JSON.stringify(chipTap)} · depois de 1.7s: ${JSON.stringify(chipBack)}`);
   console.log(`    bandeiras: 1 chip por bloco · escala 1 (viewBox ${chipSetup && chipSetup.vbW} == css ${chipSetup && chipSetup.svCssW}) · fora do scroller ${chipSetup && chipSetup.inPre === false} · canto dentro da caixa (topo +${chipSetup && chipSetup.insetTop}px) · o ponto acerta no chip ${chipSetup && chipSetup.hitChip} · payload igual ao pre ${chipTap && chipTap.same} · ✓ troca ${chipTap && chipTap.doneDisp} e volta ${chipBack && chipBack.state} · uma so copia ${chipBack && chipBack.taps} · nome re-rotulado ${JSON.stringify(chipSetup && chipSetup.lblAria)} -> ${JSON.stringify(chipTap && chipTap.lblAria)} (want 1 chip, escala 1, fora do scroller, payload igual, ✓ temporario, uma copia)`);
   await ev(`(() => { document.querySelectorAll('.chipprobe').forEach(e => e.remove()); return 1; })()`);
+
+  // ---- syntax highlighting: labelled code and diff, never auto-detection ----
+  // The highlighter runs after DOMPurify and before wrapPres(). These fixtures
+  // check the part the geometry probe cannot: real tokens, the VS Code palette,
+  // unchanged text (including HTML-looking source), and a safe plain fallback.
+  const syn = await ev(`(async () => {
+    const wait = (n) => new Promise(r => setTimeout(r, n));
+    const NL = String.fromCharCode(10), BT = String.fromCharCode(96);
+    const js = 'const answer = 42; // resposta' + NL
+      + 'function greet(name) { return "Olá " + name; }' + NL
+      + 'const html = "<img src=x onerror=alert(1)>";';
+    const diff = '--- a/app.js' + NL + '+++ b/app.js' + NL
+      + '@@ -1 +1 @@' + NL + '-const oldValue = 1;' + NL
+      + '+const newValue = 2; // ' + 'x'.repeat(140);
+    const plain = 'const plain = 1;';
+    const raw = '<img src=x onerror=alert(1)>';
+    const fence = (lang, src) => BT.repeat(3) + lang + NL + src + NL + BT.repeat(3);
+    const e = addMsgMd('assistant', '', [fence('js', js), fence('diff', diff),
+      fence('', plain), fence('not-a-language', raw)].join(NL + NL), null);
+    e.classList.add('syntaxprobe');
+    await wait(400);
+    const pres = [...e.querySelectorAll('.prebox > pre')];
+    const codes = pres.map(p => p.querySelector('code'));
+    const trim = (s) => { while (s.endsWith(NL)) s = s.slice(0, -1); return s; };
+    const count = (root, sel) => root ? root.querySelectorAll(sel).length : 0;
+    const color = (root, sel) => { const n = root && root.querySelector(sel);
+      return n ? getComputedStyle(n).color : null; };
+    const dp = pres[1], dc = codes[1];
+    const da = dc && dc.querySelector('.hljs-addition'), dd = dc && dc.querySelector('.hljs-deletion');
+    const paint = { additionBackground: da ? getComputedStyle(da).backgroundColor : null,
+      deletionBackground: dd ? getComputedStyle(dd).backgroundColor : null,
+      additionDisplay: da ? getComputedStyle(da).display : null,
+      deletionDisplay: dd ? getComputedStyle(dd).display : null };
+    if (dp && da && dd) {
+      const cs = getComputedStyle(dp), pr = dp.getBoundingClientRect();
+      const left = pr.left + dp.clientLeft + parseFloat(cs.paddingLeft);
+      const right = pr.left + dp.clientLeft + dp.clientWidth - parseFloat(cs.paddingRight);
+      const rect = (el) => { const r = el.getBoundingClientRect();
+        return { l: Math.round(r.left), r: Math.round(r.right), w: Math.round(r.width) }; };
+      const covers = (r) => r.l <= left + 2 && r.r >= right - 2;
+      paint.initial = { addition: rect(da), deletion: rect(dd), left: Math.round(left), right: Math.round(right),
+        client: dp.clientWidth, scroll: dp.scrollWidth,
+        additionCovers: covers(rect(da)), deletionCovers: covers(rect(dd)) };
+      dp.scrollLeft = 9999;
+      await wait(150);
+      paint.end = { scrollLeft: Math.round(dp.scrollLeft), addition: rect(da), deletion: rect(dd),
+        additionCovers: covers(rect(da)), deletionCovers: covers(rect(dd)) };
+      dp.scrollLeft = 0;
+    }
+    const out = { boxes: pres.length,
+      sameText: codes.length === 4 && [js, diff, plain, raw].every((s, i) =>
+        trim(codes[i].textContent || '') === s),
+      js: { spans: count(codes[0], 'span'), keyword: color(codes[0], '.hljs-keyword'),
+        string: color(codes[0], '.hljs-string'), comment: color(codes[0], '.hljs-comment'),
+        number: color(codes[0], '.hljs-number'), fn: color(codes[0], '.hljs-title.function_'),
+        imgs: count(codes[0], 'img') },
+      diff: { additions: count(codes[1], '.hljs-addition'), deletions: count(codes[1], '.hljs-deletion'),
+        meta: count(codes[1], '.hljs-meta'), additionColor: color(codes[1], '.hljs-addition'),
+        deletionColor: color(codes[1], '.hljs-deletion'), headerColor: color(codes[1], '.hljs-comment'),
+        metaColor: color(codes[1], '.hljs-meta'), paint },
+      plain: { spans: count(codes[2], 'span'), hljs: !!(codes[2] && codes[2].classList.contains('hljs')) },
+      raw: { spans: count(codes[3], 'span'), imgs: count(codes[3], 'img'),
+        text: codes[3] ? trim(codes[3].textContent || '') : '', want: raw },
+      whitespace: pres.map(p => getComputedStyle(p).whiteSpace) };
+    window.__syntax = [e];
+    return out; })()`, true);
+  const sj = (syn || {}).js || {}, sd = (syn || {}).diff || {};
+  const sp = (syn || {}).plain || {}, sr = (syn || {}).raw || {};
+  const dp = sd.paint || {};
+  const paintOk = dp.additionBackground === 'rgb(18, 48, 31)'
+    && dp.deletionBackground === 'rgb(57, 27, 27)'
+    && dp.additionDisplay === 'inline-block' && dp.deletionDisplay === 'inline-block'
+    && dp.initial && dp.end && dp.initial.scroll > dp.initial.client + 200
+    && dp.initial.additionCovers && dp.initial.deletionCovers
+    && dp.end.scrollLeft > 0 && dp.end.additionCovers && dp.end.deletionCovers;
+  const syntaxOk = !!(syn && syn.boxes === 4 && syn.sameText && paintOk
+    && sj.spans >= 4 && sj.keyword === 'rgb(86, 156, 214)'
+    && sj.string === 'rgb(206, 145, 120)' && sj.comment === 'rgb(106, 153, 85)'
+    && sj.number === 'rgb(181, 206, 168)' && sj.fn === 'rgb(220, 220, 170)' && sj.imgs === 0
+    && sd.additions === 1 && sd.deletions === 1 && sd.meta === 1
+    && sd.additionColor === 'rgb(181, 206, 168)' && sd.deletionColor === 'rgb(244, 71, 71)'
+    && sd.headerColor === 'rgb(86, 156, 214)' && sd.metaColor === 'rgb(197, 134, 192)'
+    && sp.spans === 0 && sp.hljs === false
+    && sr.spans === 0 && sr.imgs === 0 && sr.text === sr.want
+    && Array.isArray(syn.whitespace) && syn.whitespace.length === 4 && syn.whitespace.every(w => w === 'pre'));
+  console.log("  syntax highlighting (VS Code Dark+ tokens):");
+  console.log(`    ${JSON.stringify(syn)}`);
+  console.log(`    flags: labelled js ${!!(sj.spans >= 4)} · diff ${!!(sd.additions === 1 && sd.deletions === 1)} · palette+background ${syntaxOk} · plain fallback ${!!(sp.spans === 0 && !sp.hljs)} · text preserved ${!!(syn && syn.sameText)} · no injected HTML ${!!(sj.imgs === 0 && sr.imgs === 0)}`);
+  await shot("syntax", ".msg.syntaxprobe");
+  await ev(`(() => { (window.__syntax || []).forEach(e => e.remove()); window.__syntax = []; return 1; })()`);
 
   // ---- the same two wrappers when markdown NESTS the block (2026-11-26) ----------
   // The report that found this: «esta sessão está avariada no webpi, não mostra tudo e
@@ -3230,8 +3322,8 @@ if (want("tables")) {
   console.log(`    bandeiras: cap ${capOk} · parte-se ${brkOk} · code isenta ${codeOk} · mista nao isenta ${mixedOk} · marcas ${markOk} · sobra alcancada ${roomOk} · banda ${tBandOk} · banda estreita ${tSolidOk} · cap na janela larga ${capWideOk} · sem empilhar ${tStackOk} · pagina ao lado ${JSON.stringify((cp || {}).page)}`);
   await shot("prosecap", '.msg.capprobe');
   await ev(`(() => { (window.__cp || []).forEach(e => e.remove()); window.__cp = []; return 1; })()`);
-  console.log(`  ${ok && cbOk && nxOk && bandOk && chipOk && capAll ? "OK — the wrapper is the scroller, the table keeps its natural width, no column is wider than the window it is read in (a cell that is all code keeps its own and never breaks), a code block and a table both say «there is more to the right», a code block has a copy chip that copies ITS text, and a nested block neither loses its scroller nor eats the turns after it"
-    : `PROBLEM — as metades separadamente: tabela ${ok} · bloco de codigo ${cbOk} · aninhado+lote ${nxOk} · banda do codigo ${bandOk} · cap das colunas ${capAll} (todas want true)`}`);
+  console.log(`  ${ok && cbOk && nxOk && bandOk && chipOk && capAll && syntaxOk ? "OK — the wrapper is the scroller, the table keeps its natural width, no column is wider than the window it is read in (a cell that is all code keeps its own and never breaks), a code block and a table both say «there is more to the right», a code block has a copy chip that copies ITS text, syntax highlighting preserves the text, and a nested block neither loses its scroller nor eats the turns after it"
+    : `PROBLEM — as metades separadamente: tabela ${ok} · bloco de codigo ${cbOk} · aninhado+lote ${nxOk} · banda do codigo ${bandOk} · cap das colunas ${capAll} · syntax ${syntaxOk} (todas want true)`}`);
 
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   await sleep(200);
@@ -8584,7 +8676,7 @@ ws.close(); chrome.kill(); server.kill(); await sleep(600);   // let chromium cl
 {
   const ran = ALL_SCENARIOS.filter((n) => want(n));
   console.log(`\nharness ran ${ran.length} scenario(s) [${ran.join(" ")}] in ${((Date.now() - T0) / 1000).toFixed(0)}s`
-    + `\n  tiers: core ~93s · one area 6–38s · all ~307s (measured 2026-11-29) — pick the cheapest the diff fits (AGENTS.md).`);
+    + `\n  tiers: core ~93s · one area 6–38s · all ~310s (measured 2026-12-31) — pick the cheapest the diff fits (AGENTS.md).`);
 }
 console.log(KEEP ? "  sandbox kept for eyeballing: " + box : "  sandbox removed (pass --keep to keep it)");
 if (!KEEP) { try { rmSync(box, { recursive: true, force: true }); } catch (e) { console.log("  (sandbox left behind:", e.code + ")"); } }
